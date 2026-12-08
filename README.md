@@ -289,6 +289,35 @@ Set `db_path` and `log_file` in your `config.yaml` to absolute paths
 working directory. Without `$BBS_CONFIG` the file must be in
 `WorkingDirectory`.
 
+### As an openHop plugin
+
+[openHop](https://github.com/openhop-dev/openhop_repeater) repeaters can
+install add-ons as Python wheels (Plugins page or `POST /api/plugins/install`).
+The BBS ships as such a plugin: it runs in its own virtualenv next to the
+repeater and talks to one of the repeater's **Companion** frame servers over
+TCP, exactly like any other MeshCore client.
+
+```bash
+uv build --wheel          # or: python -m build --wheel
+# → dist/meshcore_bbs_openhop-<version>-py3-none-any.whl
+```
+
+1. In openHop, add a Companion (`companions:` in the repeater config) with a
+   `tcp_port` the BBS may use exclusively — a companion accepts one client
+   at a time.
+2. Install the wheel, open the plugin's **Settings** and set
+   `connection.tcp.host`/`port` (default `127.0.0.1:5000`), `bbs.name`, etc.
+   The settings file is `config.json` with the same keys as `config.yaml`;
+   missing keys use the normal defaults.
+3. Enable the plugin. Logs appear on the Plugins page.
+
+Relative paths (`bbs.storage.db_path`, `bbs.logging.file`) are anchored at
+the plugin data directory, so the database survives plugin updates. If the
+companion is unreachable or drops, the plugin retries with back-off
+(10 s up to 5 min) instead of exiting. The plugin manager needs a Python
+with `venv` and `pip`; small OpenWrt builds (e.g. SenseCAP M2) usually lack
+both and have too little RAM — run the BBS on a separate host there.
+
 ### With Docker Compose
 
 The image is published automatically to the GitHub Container Registry on every

@@ -202,6 +202,21 @@ not the app's native Room Server UI.
   Rating words (Good/Fair/Poor) stay untranslated like SNR/RSSI.
   `plugin(provider)` packages `!solar` as a `CommandPlugin` (splits the
   provider text into lines); `create()`/`TRANSLATIONS` as in weather.py.
+- `app/openhop_bbs/` — launcher for running the BBS as an **openHop
+  repeater plugin** (wheel built from `pyproject.toml`; manifest and
+  `config.default.json` in `openhop/`, installed as wheel data under
+  `share/openhop/plugins/meshcore-bbs/`). openHop starts the console script
+  `meshcore-bbs-openhop` with `$OPENHOP_PLUGIN_DATA` (= cwd). The launcher
+  reads openHop's `config.json` (same keys as config.yaml), merges
+  `PLUGIN_DEFAULTS` (TCP companion 127.0.0.1:5000, `bbs.db`, log to stdout),
+  anchors relative paths at the data dir (NOT `_APP_ROOT`, which would be the
+  venv) and writes `bbs-effective.yaml` for the unchanged `load_config()`.
+  `serve()` restarts `MeshCoreBBS.start()` with back-off (10 s → 300 s)
+  because openHop marks a plugin FAILED after 5 exits in 60 s; since
+  `start()` swallows its own cancellation, SIGTERM is signalled through a
+  `stopping` Event. The core `bbs` package is untouched by this.
+  `tests/test_openhop_plugin.py` checks manifest ↔ pyproject version/entry
+  point and `dependencies` ↔ requirements.txt.
 - `app/bbs/commands.py` — async command parser. `handle()` is async; sync
   handlers are dispatched transparently via `asyncio.iscoroutine`. Depends
   only on `BBSStore`, `CommandPlugin`, and `Messages`

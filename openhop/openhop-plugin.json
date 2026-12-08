@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "id": "meshcore-bbs",
+  "name": "MeshCore BBS",
+  "version": "0.1.0",
+  "runtime": {
+    "type": "python",
+    "entrypoint": "meshcore-bbs-openhop"
+  }
+}

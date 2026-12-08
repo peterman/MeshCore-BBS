@@ -12,3 +12,8 @@ data/
 
 # macOS
 .DS_Store
+
+# packaging (openHop plugin wheel)
+build/
+dist/
+*.egg-info/

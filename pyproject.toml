@@ -1,3 +1,37 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+# Packaging exists for ONE purpose: an openHop repeater plugin wheel
+# (see openhop/ and app/openhop_bbs/). The Docker image and the plain
+# `python app/main.py` setup do not use it.
+[project]
+name = "meshcore-bbs-openhop"
+version = "0.1.0"  # keep in sync with openhop/openhop-plugin.json (a test checks it)
+description = "MeshCore BBS packaged as an openHop repeater plugin"
+readme = "README.md"
+license = {file = "LICENSE"}
+requires-python = ">=3.12"
+dependencies = [
+    "meshcore==2.3.7",
+    "pyyaml>=6.0",
+    "aiohttp>=3.9",
+    "aiomqtt>=2.0",
+]
+
+[project.scripts]
+meshcore-bbs-openhop = "openhop_bbs.__main__:run"
+
+[tool.setuptools]
+package-dir = {"" = "app"}
+
+[tool.setuptools.packages.find]
+where = ["app"]
+include = ["bbs", "bbs.*", "openhop_bbs"]
+
+[tool.setuptools.data-files]
+"share/openhop/plugins/meshcore-bbs" = ["openhop/openhop-plugin.json", "openhop/config.default.json"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["app"]

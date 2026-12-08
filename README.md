@@ -311,6 +311,43 @@ uv build --wheel          # or: python -m build --wheel
    missing keys use the normal defaults.
 3. Enable the plugin. Logs appear on the Plugins page.
 
+**Web page.** The Plugins page gets an **Open UI** button for the BBS
+(`/plugins/meshcore-bbs/`): status of the companion connection, user/post/room
+counts, rooms with their posts (posts can be deleted — soft delete, like
+`admin.py delete-post`), and the user list. Private messages are never shown.
+openHop only serves the static page (it cannot forward requests to plugins);
+its data comes from a small API inside the plugin process
+(`openhop.web.port`, default **8091**). There is no separate password: the
+page passes on your openHop login and the plugin accepts a request only if
+openHop's `/auth/verify` accepts that login (`openhop.url`, default
+`http://127.0.0.1:8000`). Set `openhop.web.enabled: false` to turn the API off.
+
+The page looks for the API in this order:
+
+1. `?api=<url>` in the page address (manual override),
+2. the **same host and port** as openHop under `/plugins/meshcore-bbs/api/` —
+   when a reverse proxy routes that path to the plugin, everything runs over
+   openHop's one port (and HTTPS),
+3. otherwise directly on the plugin port of the same host (`:8091`).
+
+Reverse proxy example (Caddy) — the API accepts the prefixed path as is, no
+path rewriting needed:
+
+```caddyfile
+repeater.example.org {
+    handle /plugins/meshcore-bbs/api/* {
+        reverse_proxy 192.0.2.10:8091
+    }
+    handle {
+        reverse_proxy 192.0.2.10:8000
+    }
+}
+```
+
+Without a proxy, port 8091 must be reachable from the browser; an HTTPS
+openHop page cannot call the plain-HTTP port (mixed content), so use the
+proxy route there.
+
 Relative paths (`bbs.storage.db_path`, `bbs.logging.file`) are anchored at
 the plugin data directory, so the database survives plugin updates. If the
 companion is unreachable or drops, the plugin retries with back-off

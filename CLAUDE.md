@@ -217,6 +217,26 @@ not the app's native Room Server UI.
   `stopping` Event. The core `bbs` package is untouched by this.
   `tests/test_openhop_plugin.py` checks manifest ↔ pyproject version/entry
   point and `dependencies` ↔ requirements.txt.
+  The `openhop` section of config.json (url, web.enabled/bind/port) is
+  plugin-only and split off before the BBS config is written.
+  `web.py` serves the JSON API behind the static page `openhop/ui/index.html`
+  (manifest `ui.entry`, shipped as wheel data under `.../meshcore-bbs/ui/`,
+  which openHop extracts and serves at `/plugins/meshcore-bbs/`). Auth is
+  delegated: the page sends the openHop JWT (`localStorage.pymc_jwt_token`)
+  and `OpenHopAuth` accepts it only if openHop's `GET /auth/verify` does
+  (positive results cached 60 s by hash; openHop down → 503). CORS `*` is
+  safe because auth is header-based, never cookies. Routes: status (incl.
+  `RunState` phase from `serve()`; "running" is detected via the BBS
+  heartbeat file), rooms (+members), posts per room, users, and
+  POST soft-delete of a post. Private messages are deliberately NOT exposed.
+  Every route is registered twice: `/api/…` (direct port) and
+  `/plugins/meshcore-bbs/api/…` (`PROXY_PREFIX`) so a reverse proxy can
+  route that prefix to the plugin unchanged — openHop itself has NO plugin
+  proxy, only static serving. The page tries `?api=`, then same-origin
+  `PROXY_PREFIX` (accepted only if the answer is JSON — without a proxy
+  openHop's SPA fallback returns HTML), then the port from openHop's plugin
+  settings endpoint (default 8091).
+  Tests: `tests/test_openhop_web.py` (fake openHop for /auth/verify).
 - `app/bbs/commands.py` — async command parser. `handle()` is async; sync
   handlers are dispatched transparently via `asyncio.iscoroutine`. Depends
   only on `BBSStore`, `CommandPlugin`, and `Messages`

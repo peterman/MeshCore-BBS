@@ -14,6 +14,7 @@ import yaml
 
 from bbs.bbs import MeshCoreBBS
 from bbs.config import load_config
+from openhop_bbs.web import OpenHopAuth, RunState, build_app, start_web
 
 _LOGGER = logging.getLogger("openhop_bbs")
 _LOG_FORMAT = "%(asctime)s %(levelname)-8s %(name)s: %(message)s"
@@ -28,6 +29,12 @@ PLUGIN_DEFAULTS: dict[str, Any] = {
     "bbs": {
         "storage": {"db_path": "bbs.db"},
         "logging": {"file": ""},
+    },
+    # Plugin-only settings (never reach the BBS config): where openHop's web
+    # server is (login checks for the web page) and the page's API port.
+    "openhop": {
+        "url": "http://127.0.0.1:8000",
+        "web": {"enabled": True, "bind": "0.0.0.0", "port": 8091},
     },
 }
 
@@ -86,14 +93,18 @@ def read_plugin_config(data_dir: Path) -> dict[str, Any]:
     return raw
 
 
-def write_effective_config(data_dir: Path) -> Path:
-    """Write the generated BBS config next to the data and return its path."""
+def write_effective_config(data_dir: Path) -> tuple[Path, dict[str, Any]]:
+    """Write the generated BBS config next to the data.
+
+    Returns its path and the plugin-only `openhop` section, which is kept
+    out of the BBS config."""
     effective = build_config(read_plugin_config(data_dir), data_dir)
+    plugin_opts = effective.pop("openhop", {})
     path = data_dir / EFFECTIVE_FILE
     with path.open("w", encoding="utf-8") as f:
         f.write("# Generated from config.json on every start — edit config.json instead.\n")
         yaml.safe_dump(effective, f, sort_keys=False, allow_unicode=True)
-    return path
+    return path, plugin_opts if isinstance(plugin_opts, dict) else {}
 
 
 def _setup_logging(level: str, log_file: str) -> None:
@@ -111,34 +122,64 @@ def _setup_logging(level: str, log_file: str) -> None:
         root.addHandler(file_handler)
 
 
-async def serve(config_path: Path, stopping: asyncio.Event) -> None:
+async def _watch_running(state: RunState, heartbeat: Path, since: float) -> None:
+    """Flip the state to `running` once the BBS is connected.
+
+    MeshCoreBBS has no "connected" hook; it touches its heartbeat file
+    (next to the DB, also used by the Docker HEALTHCHECK) right after setup,
+    so a fresh mtime means start() got through the connect phase."""
+    while True:
+        await asyncio.sleep(1)
+        try:
+            if heartbeat.stat().st_mtime >= since - 1:
+                state.set("running")
+                return
+        except OSError:
+            pass
+
+
+async def serve(config_path: Path, stopping: asyncio.Event, state: RunState | None = None) -> None:
     """Run the BBS, restarting it with back-off whenever it stops on its own.
 
     MeshCoreBBS.start() swallows its own cancellation (it runs an orderly
     teardown and returns), so a stop request is signalled via `stopping`
     rather than inferred from CancelledError."""
+    state = state or RunState()
     delay = _RETRY_FIRST
     while True:
         cfg = load_config(config_path)
         started = time.monotonic()
+        state.set("connecting")
+        bbs = MeshCoreBBS(cfg)
+        error = ""
+        heartbeat = Path(cfg.bbs.storage.db_path).parent / "heartbeat"
+        watcher = asyncio.create_task(_watch_running(state, heartbeat, time.time()))
         try:
-            await MeshCoreBBS(cfg).start()
+            await bbs.start()
         except asyncio.CancelledError:
             raise
         except (OSError, RuntimeError) as exc:
             # Companion not reachable / not answering: one line, no traceback.
-            _LOGGER.error(f"Companion connection failed: {exc}")
-        except Exception:
+            error = f"Companion connection failed: {exc}"
+            _LOGGER.error(error)
+        except Exception as exc:
+            error = f"BBS failed: {exc}"
             _LOGGER.exception("BBS failed.")
-        else:
+        finally:
+            watcher.cancel()
+        if not error:
             if stopping.is_set():
+                state.set("stopped")
                 return
+            error = "Companion connection lost."
             _LOGGER.warning("BBS stopped (companion connection lost).")
         if stopping.is_set():
+            state.set("stopped")
             return
         if time.monotonic() - started > _RETRY_MAX:
             delay = _RETRY_FIRST  # it ran stably for a while — start over
         _LOGGER.info(f"Restarting in {delay:.0f} s.")
+        state.set("waiting", error, retry_at=time.time() + delay)
         await asyncio.sleep(delay)
         delay = min(delay * 2, _RETRY_MAX)
 
@@ -147,7 +188,7 @@ async def _main() -> None:
     data_dir = Path(os.environ.get("OPENHOP_PLUGIN_DATA") or Path.cwd()).resolve()
     data_dir.mkdir(parents=True, exist_ok=True)
     _setup_logging("INFO", "")
-    config_path = write_effective_config(data_dir)
+    config_path, plugin_opts = write_effective_config(data_dir)
     cfg = load_config(config_path)
     _setup_logging(cfg.bbs.logging.level, cfg.bbs.logging.file)
     _LOGGER.info(
@@ -167,11 +208,41 @@ async def _main() -> None:
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, _stop)
+
+    state = RunState()
+    runner = await _start_web(plugin_opts, cfg, state)
     try:
-        await serve(config_path, stopping)
+        await serve(config_path, stopping, state)
     except asyncio.CancelledError:
         pass
+    finally:
+        if runner is not None:
+            await runner.cleanup()
     _LOGGER.info("Stopped.")
+
+
+async def _start_web(plugin_opts: dict[str, Any], cfg: Any, state: RunState) -> Any:
+    """Start the API for the openHop web page; failures never stop the BBS."""
+    web_opts = plugin_opts.get("web") or {}
+    if not web_opts.get("enabled", True):
+        return None
+    info = {
+        "name": cfg.bbs.name,
+        "companion": f"{cfg.connection.tcp.host}:{cfg.connection.tcp.port}"
+        if cfg.connection.type == "tcp" else cfg.connection.type,
+        "rooms_configured": list(cfg.bbs.rooms.names),
+    }
+    app = build_app(
+        cfg.bbs.storage.db_path,
+        OpenHopAuth(str(plugin_opts.get("url") or "http://127.0.0.1:8000")),
+        state,
+        info,
+    )
+    try:
+        return await start_web(app, str(web_opts.get("bind", "0.0.0.0")), int(web_opts.get("port", 8091)))
+    except (OSError, ValueError) as exc:
+        _LOGGER.error(f"Web API could not start: {exc} — the BBS keeps running without it.")
+        return None
 
 
 def run() -> None:

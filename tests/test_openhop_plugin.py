@@ -30,6 +30,19 @@ class TestPackagingConsistency:
         data_files = _PYPROJECT["tool"]["setuptools"]["data-files"]
         assert f"share/openhop/plugins/{PLUGIN_ID}" in data_files
 
+    def test_ui_entry_is_packaged(self):
+        # openHop extracts the wheel members below a "ui" path segment into
+        # the release dir and serves manifest ui.entry from there.
+        entry = _MANIFEST["ui"]["entry"]
+        assert entry == "ui/index.html"
+        assert _MANIFEST["ui"]["type"] == "application"
+        data_files = _PYPROJECT["tool"]["setuptools"]["data-files"]
+        assert data_files[f"share/openhop/plugins/{PLUGIN_ID}/ui"] == ["openhop/ui/index.html"]
+        assert (_ROOT / "openhop" / "ui" / "index.html").is_file()
+
+    def test_default_config_web_section_matches_launcher_defaults(self):
+        assert _DEFAULTS["openhop"] == launcher.PLUGIN_DEFAULTS["openhop"]
+
     def test_dependencies_match_requirements_txt(self):
         reqs = [
             line.strip()
@@ -97,12 +110,21 @@ class TestReadPluginConfig:
         (tmp_path / "config.json").write_text(
             json.dumps({"bbs": {"name": "Plugin BBS"}, "connection": {"tcp": {"host": "10.0.0.5"}}})
         )
-        path = launcher.write_effective_config(tmp_path)
+        path, plugin_opts = launcher.write_effective_config(tmp_path)
         assert path == tmp_path / "bbs-effective.yaml"
         cfg = load_config(path)
         assert cfg.bbs.name == "Plugin BBS"
         assert cfg.connection.tcp.host == "10.0.0.5"
         assert cfg.bbs.storage.db_path == str(tmp_path / "bbs.db")
+        # The plugin-only section is split off and never reaches the BBS config.
+        assert "openhop" not in path.read_text()
+        assert plugin_opts["web"]["port"] == 8091
+        assert plugin_opts["url"] == "http://127.0.0.1:8000"
+
+    def test_plugin_options_can_be_overridden(self, tmp_path):
+        (tmp_path / "config.json").write_text(json.dumps({"openhop": {"web": {"port": 9000, "enabled": False}}}))
+        _, plugin_opts = launcher.write_effective_config(tmp_path)
+        assert plugin_opts["web"] == {"enabled": False, "bind": "0.0.0.0", "port": 9000}
 
 
 class _FakeBBS:

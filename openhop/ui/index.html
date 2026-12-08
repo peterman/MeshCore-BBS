@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MeshCore BBS</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #677085;
+    --line: #e2e5eb; --accent: #2f6fdf; --ok: #1f9d55; --warn: #c27c0e; --bad: #c9372c;
+    --chip: #eef1f6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #12151b; --panel: #1a1f27; --text: #e4e8ef; --muted: #8d96a8;
+      --line: #2a313d; --accent: #6c9cff; --ok: #3ccf7f; --warn: #e5a53b; --bad: #ff6b5e;
+      --chip: #232a35;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #12151b; --panel: #1a1f27; --text: #e4e8ef; --muted: #8d96a8;
+    --line: #2a313d; --accent: #6c9cff; --ok: #3ccf7f; --warn: #e5a53b; --bad: #ff6b5e;
+    --chip: #232a35;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding: 14px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0; font-size: 17px; font-weight: 600; }
+  .badge { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px;
+    border-radius: 999px; background: var(--chip); font-size: 12px; color: var(--muted); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .dot.running { background: var(--ok); } .dot.waiting { background: var(--bad); }
+  .dot.connecting, .dot.starting { background: var(--warn); }
+  nav { display: flex; gap: 4px; margin-left: auto; }
+  nav button { border: 0; background: none; color: var(--muted); padding: 6px 12px;
+    border-radius: 6px; font: inherit; cursor: pointer; }
+  nav button.active { background: var(--chip); color: var(--text); font-weight: 600; }
+  main { max-width: 1000px; margin: 0 auto; padding: 16px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .card h2 { margin: 0 0 10px; font-size: 14px; font-weight: 600; }
+  .stat .v { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .stat .k { color: var(--muted); font-size: 12px; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
+  dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  @media (max-width: 560px) { .wide { display: none; } th, td { padding: 8px 6px; } }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  tr.click { cursor: pointer; } tr.click:hover td, tr.sel td { background: var(--chip); }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  .muted { color: var(--muted); }
+  .split { display: grid; grid-template-columns: minmax(220px, 1fr) 2fr; gap: 12px; }
+  @media (max-width: 720px) { .split { grid-template-columns: 1fr; } nav { margin-left: 0; } }
+  .post { padding: 10px 0; border-bottom: 1px solid var(--line); display: flex; gap: 10px; }
+  .post:last-child { border-bottom: 0; }
+  .post .body { flex: 1; overflow-wrap: anywhere; }
+  .post .text { white-space: pre-wrap; }
+  .post .meta { color: var(--muted); font-size: 12px; margin-bottom: 2px; }
+  button.del { border: 1px solid var(--line); background: none; color: var(--bad);
+    border-radius: 6px; padding: 2px 8px; cursor: pointer; font: inherit; font-size: 12px; height: fit-content; }
+  .notice { padding: 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); }
+  .notice.err { border-color: var(--bad); }
+  .empty { color: var(--muted); padding: 10px 0; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">MeshCore BBS</h1>
+  <span class="badge"><span class="dot" id="dot"></span><span id="phase">…</span></span>
+  <nav>
+    <button data-tab="status" class="active" data-i18n="Status">Status</button>
+    <button data-tab="rooms" data-i18n="Rooms">Rooms</button>
+    <button data-tab="users" data-i18n="Users">Users</button>
+  </nav>
+</header>
+<main id="main"><div class="notice" data-i18n="Loading…">Loading…</div></main>
+
+<script>
+"use strict";
+// Served by openHop at /plugins/meshcore-bbs/ (static). Data comes from the
+// plugin's own API on another port; every call carries the openHop login,
+// which the plugin verifies against openHop's /auth/verify.
+const PLUGIN_ID = "meshcore-bbs";
+const TOKEN_KEY = "pymc_jwt_token";   // where the openHop web UI keeps its JWT
+const DEFAULT_PORT = 8091;
+
+const DE = {
+  "Status": "Status", "Rooms": "Räume", "Users": "Nutzer", "Loading…": "Lade …",
+  "running": "läuft", "connecting": "verbindet", "waiting": "wartet", "starting": "startet", "stopped": "gestoppt",
+  "Users_k": "Nutzer", "Posts_k": "Posts", "Rooms_k": "Räume",
+  "BBS": "BBS", "Name": "Name", "Companion": "Companion", "State": "Zustand", "Since": "Seit",
+  "Process uptime": "Prozess läuft seit", "Last error": "Letzter Fehler", "Next attempt": "Nächster Versuch",
+  "Room": "Raum", "Members": "Mitglieder", "Last post": "Letzter Post", "Select a room.": "Raum auswählen.",
+  "No posts.": "Keine Posts.", "No rooms yet.": "Noch keine Räume.", "No users yet.": "Noch keine Nutzer.",
+  "Delete": "Löschen", "Delete this post?": "Diesen Post löschen?", "Current room": "Aktueller Raum",
+  "First seen": "Zuerst gesehen", "Last seen": "Zuletzt gesehen", "Key": "Schlüssel",
+  "Please log in to openHop first.": "Bitte zuerst in openHop anmelden.",
+  "Open openHop": "openHop öffnen",
+  "The BBS plugin API is not reachable at": "Die API des BBS-Plugins ist nicht erreichbar unter",
+  "Is the plugin running and the port reachable from this browser?":
+    "Läuft das Plugin, und ist der Port von diesem Browser aus erreichbar?",
+  "openHop rejected the login — please log in again.": "openHop hat die Anmeldung abgelehnt – bitte neu anmelden.",
+  "members": "Mitglieder", "ago": "her", "never": "nie", "in": "in",
+};
+const LANG = (navigator.language || "en").toLowerCase().startsWith("de") ? "de" : "en";
+const t = (s) => (LANG === "de" && DE[s]) || s.replace(/_k$/, "");
+
+// Follow openHop's theme choice when it stored one.
+try {
+  const pref = localStorage.getItem("theme-preference");
+  if (pref === "dark" || pref === "light") document.documentElement.dataset.theme = pref;
+} catch (_) { /* storage blocked */ }
+
+const $ = (sel, el = document) => el.querySelector(sel);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function ago(ts) {
+  if (!ts) return t("never");
+  const s = Math.max(0, Date.now() / 1000 - ts);
+  const v = s < 60 ? `${Math.floor(s)}s` : s < 3600 ? `${Math.floor(s / 60)}m`
+    : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`;
+  return LANG === "de" ? `vor ${v}` : `${v} ago`;
+}
+const fmtTime = (ts) => ts ? new Date(ts * 1000).toLocaleString() : "—";
+
+let token = null;
+let apiBase = null;
+let tab = "status";
+let selectedRoom = null;
+let timer = null;
+
+function authHeaders() { return { Authorization: `Bearer ${token}` }; }
+
+class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+
+async function api(path, opts = {}) {
+  const r = await fetch(apiBase + path, { ...opts, headers: { ...authHeaders(), ...(opts.headers || {}) } });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new HttpError(r.status, body.error || `HTTP ${r.status}`);
+  return body;
+}
+
+// 1) ?api=<url> override, 2) same origin under /plugins/<id>/api/ (a reverse
+// proxy routes that prefix to the plugin — one port for everything),
+// 3) the plugin's own port, read from its openHop settings (default 8091).
+async function sameOriginApi() {
+  const base = `${location.origin}/plugins/${PLUGIN_ID}`;
+  try {
+    const r = await fetch(`${base}/api/status`, { headers: authHeaders() });
+    // Without a proxy openHop answers with this page itself (SPA fallback),
+    // i.e. HTML — only a JSON answer means the plugin API is behind the path.
+    if ((r.headers.get("content-type") || "").includes("application/json")) return base;
+  } catch (_) { /* not routed */ }
+  return null;
+}
+
+async function discoverApi() {
+  const override = new URLSearchParams(location.search).get("api");
+  if (override) return override.replace(/\/$/, "");
+  const same = await sameOriginApi();
+  if (same) return same;
+  let port = DEFAULT_PORT;
+  let r = null;
+  try {
+    r = await fetch(`/api/plugins/settings?id=${encodeURIComponent(PLUGIN_ID)}`, { headers: authHeaders() });
+  } catch (_) { /* openHop API not reachable — fall back to the default port */ }
+  // An expired openHop login must say so, not look like an unreachable plugin.
+  if (r && r.status === 401) throw new HttpError(401, "openHop login rejected");
+  try {
+    if (r && r.ok) {
+      const res = await r.json();
+      const d = res.data || res;
+      const cfg = (d.saved && Object.keys(d.saved).length ? d.saved : null) || d.config || d.defaults || {};
+      const p = cfg.openhop && cfg.openhop.web && cfg.openhop.web.port;
+      if (Number.isInteger(p) && p > 0) port = p;
+    }
+  } catch (_) { /* fall back to the default port */ }
+  return `${location.protocol}//${location.hostname}:${port}`;
+}
+
+function notice(html, err = false) {
+  $("#main").innerHTML = `<div class="notice${err ? " err" : ""}">${html}</div>`;
+}
+
+function showError(e) {
+  if (e instanceof HttpError && e.status === 401) {
+    notice(`${esc(t("openHop rejected the login — please log in again."))} <a href="/">${esc(t("Open openHop"))}</a>`, true);
+  } else {
+    notice(`${esc(t("The BBS plugin API is not reachable at"))} <span class="mono">${esc(apiBase)}</span>.<br>
+      <span class="muted">${esc(t("Is the plugin running and the port reachable from this browser?"))} (${esc(e.message)})</span>`, true);
+  }
+}
+
+function setPhase(st) {
+  $("#dot").className = `dot ${st.phase}`;
+  $("#phase").textContent = t(st.phase);
+  if (st.name) { $("#title").textContent = st.name; document.title = st.name; }
+}
+
+async function renderStatus() {
+  const st = await api("/api/status");
+  setPhase(st);
+  const c = st.counts || {};
+  $("#main").innerHTML = `
+    <div class="grid">
+      <div class="card stat"><div class="v">${esc(c.users ?? "—")}</div><div class="k">${esc(t("Users_k"))}</div></div>
+      <div class="card stat"><div class="v">${esc(c.posts ?? "—")}</div><div class="k">${esc(t("Posts_k"))}</div></div>
+      <div class="card stat"><div class="v">${esc(c.rooms ?? "—")}</div><div class="k">${esc(t("Rooms_k"))}</div></div>
+    </div>
+    <div class="card" style="margin-top:12px">
+      <h2>${esc(t("BBS"))}</h2>
+      <dl>
+        <dt>${esc(t("Name"))}</dt><dd>${esc(st.name)}</dd>
+        <dt>${esc(t("Companion"))}</dt><dd class="mono">${esc(st.companion)}</dd>
+        <dt>${esc(t("State"))}</dt><dd>${esc(t(st.phase))} · ${esc(t("Since"))} ${esc(fmtTime(st.since))}</dd>
+        <dt>${esc(t("Process uptime"))}</dt><dd>${esc(fmtTime(st.started_at))}</dd>
+        ${st.phase === "waiting" && st.retry_at ? `<dt>${esc(t("Next attempt"))}</dt><dd>${esc(fmtTime(st.retry_at))}</dd>` : ""}
+        ${st.last_error ? `<dt>${esc(t("Last error"))}</dt><dd class="mono">${esc(st.last_error)}</dd>` : ""}
+      </dl>
+    </div>`;
+}
+
+async function renderRooms() {
+  const rooms = await api("/api/rooms");
+  if (!selectedRoom && rooms.length) selectedRoom = rooms[0].name;
+  const list = rooms.length ? `<table><thead><tr><th>${esc(t("Room"))}</th><th>${esc(t("Members"))}</th>
+      <th>${esc(t("Last post"))}</th></tr></thead><tbody>${rooms.map((r) => `
+      <tr class="click${r.name === selectedRoom ? " sel" : ""}" data-room="${esc(r.name)}">
+        <td>${esc(r.name)}</td><td>${esc(r.member_count)}</td><td class="muted">${esc(r.last_post_at ? ago(r.last_post_at) : "—")}</td>
+      </tr>`).join("")}</tbody></table>` : `<div class="empty">${esc(t("No rooms yet."))}</div>`;
+  let posts = `<div class="empty">${esc(t("Select a room."))}</div>`;
+  let members = "";
+  if (selectedRoom) {
+    const room = rooms.find((r) => r.name === selectedRoom);
+    const rows = await api(`/api/rooms/${encodeURIComponent(selectedRoom)}/posts?limit=100`);
+    posts = rows.length ? rows.map((p) => `
+      <div class="post"><div class="body"><div class="meta">${esc(p.author_name)} · ${esc(ago(p.created_at))}
+        <span class="mono">#${esc(p.id)}</span></div><div class="text">${esc(p.text)}</div></div>
+        <button class="del" data-post="${esc(p.id)}">${esc(t("Delete"))}</button></div>`).join("")
+      : `<div class="empty">${esc(t("No posts."))}</div>`;
+    if (room && room.members && room.members.length) {
+      members = `<div class="muted" style="margin-bottom:8px">${esc(t("members"))}: ${room.members
+        .map((m) => `${esc(m.name)} (${esc(ago(m.last_activity))})`).join(", ")}</div>`;
+    }
+  }
+  $("#main").innerHTML = `<div class="split">
+      <div class="card">${list}</div>
+      <div class="card"><h2>${esc(selectedRoom || "")}</h2>${members}${posts}</div>
+    </div>`;
+  $("#main").querySelectorAll("tr[data-room]").forEach((tr) =>
+    tr.addEventListener("click", () => { selectedRoom = tr.dataset.room; refresh(); }));
+  $("#main").querySelectorAll("button[data-post]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      if (!confirm(t("Delete this post?"))) return;
+      try { await api(`/api/posts/${b.dataset.post}/delete`, { method: "POST" }); } catch (e) { alert(e.message); }
+      refresh();
+    }));
+}
+
+async function renderUsers() {
+  const users = await api("/api/users");
+  $("#main").innerHTML = `<div class="card scroll">${users.length ? `<table><thead><tr>
+      <th>${esc(t("Name"))}</th><th class="wide">${esc(t("Key"))}</th><th>${esc(t("Current room"))}</th>
+      <th>${esc(t("Last seen"))}</th><th class="wide">${esc(t("First seen"))}</th></tr></thead><tbody>${users.map((u) => `
+      <tr><td>${esc(u.name)}</td><td class="mono wide">${esc(String(u.pubkey).slice(0, 12))}</td>
+      <td>${esc(u.current_room || "—")}</td><td>${esc(ago(u.last_seen))}</td>
+      <td class="muted wide">${esc(fmtTime(u.first_seen))}</td></tr>`).join("")}</tbody></table>`
+    : `<div class="empty">${esc(t("No users yet."))}</div>`}</div>`;
+}
+
+async function refresh() {
+  clearTimeout(timer);
+  try {
+    if (tab === "status") await renderStatus();
+    else {
+      if (tab === "rooms") await renderRooms(); else await renderUsers();
+      api("/api/status").then(setPhase).catch(() => {});
+    }
+  } catch (e) {
+    showError(e);
+  }
+  // Rooms are not auto-refreshed: a re-render would steal focus mid-moderation.
+  if (tab !== "rooms") timer = setTimeout(refresh, 10000);
+}
+
+document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("active", x === b));
+  tab = b.dataset.tab;
+  refresh();
+}));
+document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(el.dataset.i18n); });
+
+(async () => {
+  try { token = localStorage.getItem(TOKEN_KEY); } catch (_) { token = null; }
+  if (!token) {
+    notice(`${esc(t("Please log in to openHop first."))} <a href="/">${esc(t("Open openHop"))}</a>`, true);
+    return;
+  }
+  try {
+    apiBase = await discoverApi();
+  } catch (e) {
+    showError(e);
+    return;
+  }
+  refresh();
+})();
+</script>
+</body>
+</html>

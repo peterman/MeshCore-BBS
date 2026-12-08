@@ -9,5 +9,9 @@
     "advert": {"enabled": false},
     "storage": {"db_path": "bbs.db"},
     "logging": {"file": "", "level": "INFO"}
+  },
+  "openhop": {
+    "url": "http://127.0.0.1:8000",
+    "web": {"enabled": true, "bind": "0.0.0.0", "port": 8091}
   }
 }

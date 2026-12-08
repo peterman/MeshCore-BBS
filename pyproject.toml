@@ -7,7 +7,7 @@ build-backend = "setuptools.build_meta"
 # `python app/main.py` setup do not use it.
 [project]
 name = "meshcore-bbs-openhop"
-version = "0.1.0"  # keep in sync with openhop/openhop-plugin.json (a test checks it)
+version = "0.2.0"  # keep in sync with openhop/openhop-plugin.json (a test checks it)
 description = "MeshCore BBS packaged as an openHop repeater plugin"
 readme = "README.md"
 license = {file = "LICENSE"}
@@ -31,6 +31,7 @@ include = ["bbs", "bbs.*", "openhop_bbs"]
 
 [tool.setuptools.data-files]
 "share/openhop/plugins/meshcore-bbs" = ["openhop/openhop-plugin.json", "openhop/config.default.json"]
+"share/openhop/plugins/meshcore-bbs/ui" = ["openhop/ui/index.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

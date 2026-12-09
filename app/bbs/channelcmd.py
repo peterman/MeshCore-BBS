@@ -77,6 +77,7 @@ class ChannelCommands:
         self._max_len = max_len
         self._rate_limit = rate_limit
         self._sent: dict[str, deque[float]] = {}
+        self._dropped: dict[str, int] = {}
 
     @property
     def commands(self) -> list[str]:
@@ -89,9 +90,27 @@ class ChannelCommands:
         while q and now - q[0] > _RATE_WINDOW:
             q.popleft()
         if len(q) >= self._rate_limit:
+            self._dropped[channel] = self._dropped.get(channel, 0) + 1
             return False
         q.append(now)
+        self._dropped.pop(channel, None)
         return True
+
+    def throttled(self, now: float | None = None) -> list[dict]:
+        """Channels whose reply limit is reached right now."""
+        if self._rate_limit <= 0:
+            return []
+        now = time.monotonic() if now is None else now
+        out = []
+        for channel, q in self._sent.items():
+            live = [t for t in q if now - t <= _RATE_WINDOW]
+            if len(live) >= self._rate_limit:
+                out.append({
+                    "channel": channel,
+                    "seconds_left": round(_RATE_WINDOW - (now - live[0])),
+                    "dropped": self._dropped.get(channel, 0),
+                })
+        return out
 
     async def handle(
         self, channel: str, text: str, signal: dict | None = None, now: float | None = None

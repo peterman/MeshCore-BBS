@@ -264,6 +264,7 @@ def build_app(
                 "counts": counts,
                 "scope_warnings": list(getattr(state.bbs, "scope_warnings", []))[-10:],
                 "inbound_scope": list(getattr(state.bbs, "inbound_scope", [])),
+                "throttle": getattr(state.bbs, "throttle_status", None) or {"dm": [], "channels": []},
                 "role": request[_SESSION].role,
             }
         )

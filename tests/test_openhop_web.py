@@ -365,12 +365,15 @@ class TestScopeWarningsInStatus:
         state.bbs = SimpleNamespace(
             scope_warnings=[{"time": 1.0, "what": "DM from 'Alice'", "reason": "unscoped flood"}],
             inbound_scope=["de-sn-dd"],
+            throttle_status={"dm": [{"who": "Alice", "key": "ab", "seconds_left": 30, "dropped": 2}], "channels": []},
         )
         body = await (await client.get("/api/status", headers=_GOOD)).json()
         assert body["inbound_scope"] == ["de-sn-dd"]
         assert body["scope_warnings"][0]["reason"] == "unscoped flood"
+        assert body["throttle"]["dm"][0]["dropped"] == 2
 
     async def test_status_without_running_bbs(self, env):
         client, *_ = env
         body = await (await client.get("/api/status", headers=_GOOD)).json()
         assert body["scope_warnings"] == [] and body["inbound_scope"] == []
+        assert body["throttle"] == {"dm": [], "channels": []}

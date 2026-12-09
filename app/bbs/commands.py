@@ -131,6 +131,7 @@ class CommandRouter:
         # it is ephemeral protection state and may reset on restart.
         self._rate_events: dict[str, deque[float]] = {}
         self._rate_warned: set[str] = set()
+        self._rate_dropped: dict[str, int] = {}   # refused while at the limit
         self._t = (messages or Messages()).t
         self._additional_commands: frozenset[str] = frozenset(additional_commands or [])
         # Plugins are pre-gated: bbs.py only wires the enabled ones, so an
@@ -599,6 +600,7 @@ class CommandRouter:
         while events and now - events[0] > _RATE_WINDOW:
             events.popleft()
         if len(events) >= self._rate_limit:
+            self._rate_dropped[pubkey] = self._rate_dropped.get(pubkey, 0) + 1
             if pubkey in self._rate_warned:
                 return CommandResult([])
             self._rate_warned.add(pubkey)
@@ -606,7 +608,28 @@ class CommandRouter:
             return CommandResult([self._t("Too many commands — wait a minute.")])
         events.append(now)
         self._rate_warned.discard(pubkey)
+        self._rate_dropped.pop(pubkey, None)
         return None
+
+    def throttled(self, now: float | None = None) -> list[dict]:
+        """Senders currently at the rate limit: name, key prefix, seconds
+        until the window frees a slot, messages refused so far."""
+        if self._rate_limit <= 0:
+            return []
+        now = time.monotonic() if now is None else now
+        out = []
+        for pubkey, events in self._rate_events.items():
+            live = [t for t in events if now - t <= _RATE_WINDOW]
+            if len(live) < self._rate_limit:
+                continue
+            user = self._store.get_user(pubkey)
+            out.append({
+                "who": user["name"] if user else pubkey[:8],
+                "key": pubkey[:8],
+                "seconds_left": round(_RATE_WINDOW - (now - live[0])),
+                "dropped": self._rate_dropped.get(pubkey, 0),
+            })
+        return out
 
     def _current_room(self, pubkey: str) -> str | None:
         user = self._store.get_user(pubkey)

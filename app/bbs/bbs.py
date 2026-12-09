@@ -673,6 +673,16 @@ class MeshCoreBBS:
             _LOGGER.info(f"Channel {channel}: answered {payload.get('text', '')!r}.")
 
     @property
+    def throttle_status(self) -> dict:
+        """Who is rate-limited right now (DM senders, channels)."""
+        router = getattr(self, "_router", None)
+        cc = getattr(self, "_channel_cmds", None)
+        return {
+            "dm": router.throttled() if router else [],
+            "channels": cc.throttled() if cc else [],
+        }
+
+    @property
     def inbound_scope(self) -> list[str]:
         return list(self._cfg.bbs.inbound_scope)
 

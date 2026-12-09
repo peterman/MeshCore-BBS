@@ -275,6 +275,10 @@ not the app's native Room Server UI.
   receives `signal_info` like `ping`) and channelcmd.py.
 - `app/bbs/plugins/time.py` — `!time` plugin: ISO date/time in the
   `timezone` option (zoneinfo; default system zone) plus UTC.
+- Throttle reporting: `CommandRouter.throttled()` (senders at the DM rate
+  limit: name, key, seconds until free, refused count via `_rate_dropped`)
+  and `ChannelCommands.throttled()` (channels at their reply limit);
+  `MeshCoreBBS.throttle_status` combines both for the plugin's status page.
 - `app/bbs/scope.py` — inbound scope check (`bbs.inbound_scope`):
   `region_key()` = SHA-256("#"+name)[:16], `transport_code()` = HMAC-SHA256
   over [payload_type]+payload, first 2 bytes LE, 0/FFFF reserved — verified

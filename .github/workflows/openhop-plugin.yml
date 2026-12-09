@@ -2,7 +2,8 @@ name: openHop plugin wheel
 
 # Builds the openHop plugin wheel (see openhop/ and app/openhop_bbs/).
 #
-# - push touching the plugin: lint, type-check, test, build; the wheel is
+# - push touching the plugin: lint, type-check, test (Python 3.11 and
+#   3.14), build; the wheel is
 #   kept as a workflow artifact only (no release)
 # - push of a tag "openhop-plugin-v<version>": the same, then a GitHub
 #   release (pre-release) with the wheel and sha256sums.txt
@@ -44,7 +45,27 @@ permissions:
   contents: write
 
 jobs:
+  test:
+    # 3.11 = Debian 12 / Raspberry Pi OS (typical openHop hosts), 3.14 = BBS default
+    strategy:
+      matrix:
+        python: ["3.11", "3.14"]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - name: Lint, type-check, test
+        run: |
+          ruff check app tests
+          mypy
+          pytest -q
+
   wheel:
+    needs: test
     runs-on: ubuntu-latest
     env:
       # Release only for a pushed tag, or a manual run without dry_run.
@@ -60,14 +81,8 @@ jobs:
           python-version: "3.14"
           cache: pip
 
-      - name: Install dependencies
-        run: pip install -r requirements-dev.txt build
-
-      - name: Lint, type-check, test
-        run: |
-          ruff check app tests
-          mypy
-          pytest -q
+      - name: Install build
+        run: pip install build
 
       - name: Check tag matches version
         if: env.RELEASE == 'true'

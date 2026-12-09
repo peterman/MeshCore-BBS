@@ -7,11 +7,11 @@ build-backend = "setuptools.build_meta"
 # `python app/main.py` setup do not use it.
 [project]
 name = "meshcore-bbs-openhop"
-version = "0.2.0"  # keep in sync with openhop/openhop-plugin.json (a test checks it)
+version = "0.2.1"  # keep in sync with openhop/openhop-plugin.json (a test checks it)
 description = "MeshCore BBS packaged as an openHop repeater plugin"
 readme = "README.md"
 license = {file = "LICENSE"}
-requires-python = ">=3.12"
+requires-python = ">=3.11"  # Debian 12 / Raspberry Pi OS openHop hosts ship 3.11
 dependencies = [
     "meshcore==2.3.7",
     "pyyaml>=6.0",
@@ -40,7 +40,7 @@ asyncio_mode = "auto"
 
 [tool.ruff]
 line-length = 120
-target-version = "py312"
+target-version = "py311"
 src = ["app", "tests"]
 
 [tool.ruff.lint]
@@ -59,7 +59,7 @@ ignore = [
 "app/admin.py" = ["F541"]
 
 [tool.mypy]
-python_version = "3.12"
+python_version = "3.11"
 files = ["app"]
 check_untyped_defs = true
 no_implicit_optional = true

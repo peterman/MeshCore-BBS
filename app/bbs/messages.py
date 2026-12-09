@@ -21,6 +21,11 @@ _LOGGER = logging.getLogger(__name__)
 # English template -> German template. Placeholders must match exactly
 # (enforced by a unit test).
 DE: dict[str, str] = {
+    # inbound scope hint (bbs.inbound_scope_notify)
+    "Note: your message had no scope. Please set the region {scope} on your device.":
+        "Hinweis: Deine Nachricht kam ohne Scope. Bitte stelle auf deinem Gerät die Region {scope} ein.",
+    "Note: your message used another scope than {scope}. Please check the region on your device.":
+        "Hinweis: Deine Nachricht kam mit einem anderen Scope als {scope}. Bitte prüfe die Region auf deinem Gerät.",
     # !info / !test (extras.py)
     "!info — about this BBS": "!info — über diese BBS",
     "!test (text) — echo with signal values": "!test (text) — Echo mit Signalwerten",

@@ -670,6 +670,10 @@ them, is logged — `Scope warning: DM from 'Alice' — unscoped flood
 is still answered; nothing is dropped. Direct-routed messages carry no
 scope and are not checked.
 
+With `inbound_scope_notify: true` the sender is also told — by DM, or with
+an `@[sender]` line in the channel — that their device should use the
+expected region; at most once per sender and hour, since it costs airtime.
+
 ### Weather
 
 `!weather` fetches a compact one-line summary from [wttr.in](https://wttr.in)

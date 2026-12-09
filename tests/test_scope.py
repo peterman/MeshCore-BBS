@@ -56,10 +56,13 @@ class TestCheck:
 
 
 class TestBbsWarnings:
-    def _bbs(self, expected):
+    def _bbs(self, expected, notify=False, lang="en"):
+        from bbs.messages import Messages
         bbs = MeshCoreBBS.__new__(MeshCoreBBS)
-        bbs._cfg = SimpleNamespace(bbs=SimpleNamespace(inbound_scope=expected))
+        bbs._cfg = SimpleNamespace(bbs=SimpleNamespace(inbound_scope=expected, inbound_scope_notify=notify))
         bbs._scope_warnings = deque(maxlen=20)
+        bbs._scope_notified = {}
+        bbs._messages = Messages(lang)
         return bbs
 
     def test_mismatch_is_logged_and_kept(self, caplog):
@@ -74,3 +77,30 @@ class TestBbsWarnings:
         bbs = self._bbs(["de-sn-dd"])
         bbs._check_scope(_rx(scope.ROUTE_TRANSPORT_FLOOD), "DM from 'Alice'")
         assert bbs.scope_warnings == [] and "Scope warning" not in caplog.text
+
+    def test_no_hint_when_notify_off(self):
+        bbs = self._bbs(["de-sn-dd"])
+        assert bbs._check_scope(_rx(scope.ROUTE_FLOOD), "DM", "abc") is None
+
+    def test_hint_unscoped_german(self):
+        bbs = self._bbs(["de-sn-dd"], notify=True, lang="de")
+        hint = bbs._check_scope(_rx(scope.ROUTE_FLOOD), "DM", "abc")
+        assert hint == "Hinweis: Deine Nachricht kam ohne Scope. Bitte stelle auf deinem Gerät die Region de-sn-dd ein."
+
+    def test_hint_other_scope(self):
+        bbs = self._bbs(["de-sn-dd"], notify=True)
+        hint = bbs._check_scope(_rx(scope.ROUTE_TRANSPORT_FLOOD, region="de-by"), "DM", "abc")
+        assert hint and "another scope than de-sn-dd" in hint
+
+    def test_hint_once_per_sender_and_hour(self):
+        bbs = self._bbs(["de-sn-dd"], notify=True)
+        assert bbs._check_scope(_rx(scope.ROUTE_FLOOD), "DM", "abc")
+        assert bbs._check_scope(_rx(scope.ROUTE_FLOOD), "DM", "abc") is None     # cooldown
+        assert bbs._check_scope(_rx(scope.ROUTE_FLOOD), "DM", "other")           # other sender
+        bbs._scope_notified["abc"] -= 3601
+        assert bbs._check_scope(_rx(scope.ROUTE_FLOOD), "DM", "abc")             # hour passed
+        assert len(bbs.scope_warnings) == 4                                       # always logged
+
+    def test_no_hint_when_scope_matches(self):
+        bbs = self._bbs(["de-sn-dd"], notify=True)
+        assert bbs._check_scope(_rx(scope.ROUTE_TRANSPORT_FLOOD), "DM", "abc") is None

@@ -189,6 +189,9 @@ const DE = {
   "Type": "Art", "Who": "Wer", "Free again in": "Wieder frei in", "Refused": "Verworfen",
   "Over the limit: further commands get no answer until the minute window frees up.":
     "Über dem Limit: Weitere Befehle bleiben unbeantwortet, bis im Minutenfenster wieder Platz ist.",
+  "Tell the sender": "Absender benachrichtigen",
+  "On a mismatch also send a short hint back (DM, or in the channel) — at most once per sender and hour.":
+    "Bei Abweichung zusätzlich einen kurzen Hinweis zurückschicken (per DM bzw. im Kanal) — höchstens einmal pro Absender und Stunde.",
   "General": "Allgemein", "Channels": "Kanäle", "Rooms & messages": "Räume & Nachrichten", "System": "System",
   "Connection": "Verbindung", "Companion host": "Companion-Host", "Companion port": "Companion-Port",
   "Keepalive (s)": "Keepalive (s)", "0 = off; openHop drops idle clients after 120 s": "0 = aus; openHop trennt untätige Clients nach 120 s",
@@ -558,6 +561,7 @@ async function renderSettings() {
     ${section("Scope", `<div class="form">
       ${fld("Outgoing scope", txt("a-scope", a.flood_scope, "de-sn-dd"), "Region the BBS floods into, e.g. de-sn-dd; empty = none. Applies to everything the companion floods.")}
       ${fld("Expected incoming scope", txt("sc-in", (b.inbound_scope || []).join(", "), "de-sn-dd"), "Region(s) DMs and channel commands should arrive with, comma separated; empty = no check. A mismatch only logs a warning — the message is still answered.")}
+      ${fld("Tell the sender", chk("sc-notify", b.inbound_scope_notify), "On a mismatch also send a short hint back (DM, or in the channel) — at most once per sender and hour.")}
     </div>`)}
     ${section("Channel announcements", `<div id="announces">${(b.channels || []).map(announceRow).join("")}</div>
       <button class="btn sec" type="button" id="addAnnounce">${esc(t("Add announcement"))}</button>`, false,
@@ -619,7 +623,7 @@ async function renderSettings() {
         channels: [...document.querySelectorAll("#announces .announce")].map((el) => ({
           name: $(".a-name", el).value.trim(), times: $(".a-times", el).value, text: $(".a-text", el).value,
         })).filter((x) => x.name),
-        inbound_scope: val("sc-in"),
+        inbound_scope: val("sc-in"), inbound_scope_notify: $("#sc-notify").checked,
         listen: { channels: val("l-ch"), rate_limit: nval("l-rate") ?? 0,
           commands: [...document.querySelectorAll(".l-cmd:checked")].map((x) => x.value) },
         rooms: { names: val("r-names"), timeout: nval("r-timeout") ?? 0, undo_window: nval("r-undo") ?? 0 },

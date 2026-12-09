@@ -260,6 +260,8 @@ def _v_bbs(b: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
         if bad:
             raise ValueError(f"incoming scope: region names like de-sn-dd ({', '.join(bad)})")
         out["inbound_scope"] = list(dict.fromkeys(scopes))
+    if "inbound_scope_notify" in b:
+        out["inbound_scope_notify"] = _bool(b["inbound_scope_notify"])
     if "rooms" in b:
         r = b["rooms"] or {}
         names = _list(r.get("names"))

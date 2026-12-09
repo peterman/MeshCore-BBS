@@ -14,7 +14,7 @@ from meshcore import EventType, MeshCore
 
 from bbs import scope
 from bbs.adminserver import AdminServer, Handler, socket_path
-from bbs.channelcmd import ChannelCommands
+from bbs.channelcmd import ChannelCommands, split_sender
 from bbs.commands import CommandRouter
 from bbs.config import AppConfig, ChannelConfig
 from bbs.connection import create_connection
@@ -35,6 +35,7 @@ _RX_LOG_BUFFER = 64
 _PAYLOAD_TYPE_TXT_MSG = 2   # MeshCore PAYLOAD_TYPE_TXT_MSG (adverts are 4)
 _PAYLOAD_TYPE_GRP_TXT = 5   # channel (group) text message
 _SCOPE_WARNINGS_KEPT = 20
+_SCOPE_NOTIFY_COOLDOWN = 3600.0   # at most one scope hint per sender and hour
 
 
 def _hash_byte(pubkey_hex: str) -> bytes:
@@ -98,6 +99,7 @@ class MeshCoreBBS:
         self._listen_idx: dict[int, str] = {}
         self._listen_hash: dict[int, bytes] = {}   # channel slot → channel hash byte
         self._scope_warnings: deque[dict] = deque(maxlen=_SCOPE_WARNINGS_KEPT)
+        self._scope_notified: dict[str, float] = {}   # sender → last hint (monotonic)
         # Reference to the task running start()'s main loop, so
         # _on_disconnected() can trigger an orderly shutdown (-> the finally
         # block) instead of killing the process from inside a callback task.
@@ -663,8 +665,12 @@ class MeshCoreBBS:
         chash = self._listen_hash.get(idx)
         rx = self._claim_rx_log(_PAYLOAD_TYPE_GRP_TXT, chash) if chash else None
         replies = await self._channel_cmds.handle(channel, str(payload.get("text", "")), signal)
+        hint = None
         if replies and rx:
-            self._check_scope(rx, f"channel command in {channel} ({payload.get('text', '')!r})")
+            sender = split_sender(str(payload.get("text", "")))[0]
+            hint = self._check_scope(rx, f"channel command in {channel} ({payload.get('text', '')!r})", sender)
+            if hint and sender:
+                replies = [*replies, f"@[{sender}] {hint}"]
         for i, msg in enumerate(replies):
             if i:
                 await asyncio.sleep(self._cfg.bbs.messaging.inter_delay)
@@ -691,12 +697,31 @@ class MeshCoreBBS:
         """Recent bbs.inbound_scope mismatches, newest last."""
         return list(self._scope_warnings)
 
-    def _check_scope(self, rx: dict, what: str) -> None:
+    def _check_scope(self, rx: dict, what: str, sender: str = "") -> str | None:
+        """Log (and keep) a scope mismatch. Returns the hint for the sender
+        when bbs.inbound_scope_notify is on and this sender was not told in
+        the last _SCOPE_NOTIFY_COOLDOWN seconds — else None."""
         reason = scope.check(rx, self._cfg.bbs.inbound_scope)
         if reason is None:
-            return
+            return None
         _LOGGER.warning(f"Scope warning: {what} — {reason} (handled anyway).")
         self._scope_warnings.append({"time": time.time(), "what": what, "reason": reason})
+        if not self._cfg.bbs.inbound_scope_notify or not sender:
+            return None
+        now = time.monotonic()
+        last = self._scope_notified.get(sender)
+        if last is not None and now - last < _SCOPE_NOTIFY_COOLDOWN:
+            return None
+        self._scope_notified[sender] = now
+        expected = ", ".join(self._cfg.bbs.inbound_scope)
+        if reason == "unscoped flood":
+            return self._messages.t(
+                "Note: your message had no scope. Please set the region {scope} on your device.", scope=expected
+            )
+        return self._messages.t(
+            "Note: your message used another scope than {scope}. Please check the region on your device.",
+            scope=expected,
+        )
 
     async def _on_contact_msg_recv(self, event):
         """Handle an incoming direct message.
@@ -735,8 +760,7 @@ class MeshCoreBBS:
         # state and silently drop messages the user never received.
         rx = self._claim_rx_log_for_dm(contact.get("public_key", ""))
         signal_info = _parse_rx_log_data(rx) if rx else None
-        if rx:
-            self._check_scope(rx, f"DM from '{sender_name}'")
+        scope_hint = self._check_scope(rx, f"DM from '{sender_name}'", contact.get("public_key", "")) if rx else None
         if signal_info is not None:
             # Feed the per-user signal history (powers the !ping trend line).
             # A malformed firmware value must not break DM handling.
@@ -763,6 +787,10 @@ class MeshCoreBBS:
 
         if all_sent and result.on_delivered is not None:
             result.on_delivered()
+
+        if scope_hint:
+            await asyncio.sleep(self._cfg.bbs.messaging.inter_delay)
+            await self._send_dm(contact, scope_hint)
 
         if result.inbox_notify_pubkey and self._cfg.bbs.messaging.inbox_notify_interval > 0:
             await self._notify_inbox(result.inbox_notify_pubkey)

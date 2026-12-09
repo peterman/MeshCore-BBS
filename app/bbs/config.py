@@ -175,6 +175,9 @@ class BbsConfig:
     # Regions incoming DMs / channel commands are expected to be scoped to;
     # a mismatch is only logged (bbs/scope.py). Empty = no check.
     inbound_scope: list[str] = field(default_factory=list)
+    # Tell the sender (DM / channel reply) when their scope does not match;
+    # at most once per sender and hour. Off by default (costs airtime).
+    inbound_scope_notify: bool = False
     rooms: RoomsConfig = field(default_factory=RoomsConfig)
     messaging: MessagingConfig = field(default_factory=MessagingConfig)
     storage: StorageConfig = field(default_factory=StorageConfig)
@@ -473,6 +476,7 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> AppConfig:
         channels=_valid_channels(channels_raw),
         listen=_valid_listen(bbs_raw.get("listen") or {}),
         inbound_scope=_valid_scopes(bbs_raw.get("inbound_scope") or []),
+        inbound_scope_notify=bool(bbs_raw.get("inbound_scope_notify", BbsConfig.inbound_scope_notify)),
         rooms=RoomsConfig(
             names=rooms_raw.get("names", ["lobby"]),
             timeout=int(rooms_raw.get("timeout", RoomsConfig.timeout)),

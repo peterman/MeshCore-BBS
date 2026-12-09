@@ -65,6 +65,7 @@ bbs:
 
   inbound_scope: []           # expected region(s) of incoming DMs/channel commands, e.g. ['de-sn-dd'];
                                # a mismatch is only logged as a warning; empty = no check
+  inbound_scope_notify: false  # also tell the sender (DM / channel reply), max. once per sender and hour
 
   rooms:
     names:

@@ -290,7 +290,11 @@ not the app's native Room Server UI.
   (DM) or channel hash (sha256(channel secret)[0], `_listen_hash`); needed
   because an openHop companion pushes EVERY packet the repeater hears
   (buffer `_RX_LOG_BUFFER` = 64). `_check_scope()` only LOGS + keeps the last
-  20 in `scope_warnings` — never drops a message.
+  20 in `scope_warnings` — never drops a message. With
+  `bbs.inbound_scope_notify` it returns a translated hint for the sender
+  (`_scope_notified`, max. once per sender per `_SCOPE_NOTIFY_COOLDOWN`
+  = 1 h): an extra DM after the reply, or an `@[sender]` line appended to
+  the channel replies.
 - `app/bbs/commands.py` — async command parser. `handle()` is async; sync
   handlers are dispatched transparently via `asyncio.iscoroutine`. Depends
   only on `BBSStore`, `CommandPlugin`, and `Messages`

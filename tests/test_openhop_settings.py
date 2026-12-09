@@ -127,6 +127,8 @@ class TestApply:
     def test_inbound_scope(self, cfg):
         c = _apply(cfg, {"bbs": {"inbound_scope": "#DE-SN-DD, de-sn"}})
         assert c["bbs"]["inbound_scope"] == ["de-sn-dd", "de-sn"]
+        assert c["bbs"]["inbound_scope_notify"] is False
+        assert _apply(cfg, {"bbs": {"inbound_scope_notify": True}})["bbs"]["inbound_scope_notify"] is True
         with pytest.raises(ValueError, match="incoming scope"):
             settings.apply(cfg, {"bbs": {"inbound_scope": "de sn"}})
 

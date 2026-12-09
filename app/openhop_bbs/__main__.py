@@ -1,7 +1,6 @@
 """Console-script entry point `meshcore-bbs-openhop` (see __init__.py)."""
 
 import asyncio
-import copy
 import json
 import logging
 import os
@@ -12,33 +11,25 @@ from typing import Any
 
 import yaml
 
+from bbs.adminserver import socket_path
 from bbs.bbs import MeshCoreBBS
 from bbs.config import load_config
+from openhop_bbs import __version__, settings
 from openhop_bbs.web import OpenHopAuth, RunState, build_app, start_web
+from openhop_bbs.webauth import WebUsers
 
 _LOGGER = logging.getLogger("openhop_bbs")
 _LOG_FORMAT = "%(asctime)s %(levelname)-8s %(name)s: %(message)s"
 
-CONFIG_FILE = "config.json"          # owned by openHop's plugin settings dialog
-EFFECTIVE_FILE = "bbs-effective.yaml"  # generated on every start, never edited
-
-# Defaults that differ from a standalone BBS: talk to the local openHop
-# Companion frame server and keep everything inside the plugin data dir.
-PLUGIN_DEFAULTS: dict[str, Any] = {
-    "connection": {"type": "tcp", "tcp": {"host": "127.0.0.1", "port": 5000}},
-    "bbs": {
-        # '' = keep the companion's own name, which openHop manages.
-        "name": "",
-        "storage": {"db_path": "bbs.db"},
-        "logging": {"file": ""},
-    },
-    # Plugin-only settings (never reach the BBS config): where openHop's web
-    # server is (login checks for the web page) and the page's API port.
-    "openhop": {
-        "url": "http://127.0.0.1:8000",
-        "web": {"enabled": True, "bind": "0.0.0.0", "port": 8091},
-    },
-}
+from openhop_bbs.pluginconfig import (  # noqa: E402,F401  (re-exported for tests)
+    CONFIG_FILE,
+    EFFECTIVE_FILE,
+    PLUGIN_DEFAULTS,
+    WEBUSERS_FILE,
+    _anchor,
+    _merge,
+    build_config,
+)
 
 # Restart back-off after the BBS stops on its own (companion unreachable,
 # reconnect attempts exhausted). Handled HERE instead of by openHop's
@@ -46,36 +37,6 @@ PLUGIN_DEFAULTS: dict[str, Any] = {
 # otherwise give up while the repeater is still booting.
 _RETRY_FIRST = 10.0
 _RETRY_MAX = 300.0
-
-
-def _merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
-    """Recursive dict merge; values from `override` win, lists are replaced."""
-    out = copy.deepcopy(base)
-    for key, value in override.items():
-        if isinstance(value, dict) and isinstance(out.get(key), dict):
-            out[key] = _merge(out[key], value)
-        else:
-            out[key] = copy.deepcopy(value)
-    return out
-
-
-def _anchor(path: Any, data_dir: Path) -> Any:
-    """Make a relative path absolute under data_dir; '' (= disabled) stays."""
-    if not isinstance(path, str) or not path:
-        return path
-    p = Path(path)
-    return str(p if p.is_absolute() else data_dir / p)
-
-
-def build_config(raw: dict[str, Any], data_dir: Path) -> dict[str, Any]:
-    """openHop plugin JSON → effective BBS config dict (pure, testable)."""
-    cfg = _merge(PLUGIN_DEFAULTS, raw)
-    bbs = cfg.setdefault("bbs", {})
-    storage = bbs.setdefault("storage", {})
-    storage["db_path"] = _anchor(storage.get("db_path"), data_dir)
-    log_cfg = bbs.setdefault("logging", {})
-    log_cfg["file"] = _anchor(log_cfg.get("file"), data_dir)
-    return cfg
 
 
 def read_plugin_config(data_dir: Path) -> dict[str, Any]:
@@ -141,36 +102,59 @@ async def _watch_running(state: RunState, bbs: Any, heartbeat: Path, since: floa
             pass
 
 
-async def serve(config_path: Path, stopping: asyncio.Event, state: RunState | None = None) -> None:
+async def serve(
+    config_path: Path,
+    stopping: asyncio.Event,
+    state: RunState | None = None,
+    reload: asyncio.Event | None = None,
+) -> None:
     """Run the BBS, restarting it with back-off whenever it stops on its own.
 
-    MeshCoreBBS.start() swallows its own cancellation (it runs an orderly
-    teardown and returns), so a stop request is signalled via `stopping`
-    rather than inferred from CancelledError."""
+    `reload` (set after the web page saved settings) restarts it at once
+    with the freshly written config. MeshCoreBBS.start() swallows its own
+    cancellation (orderly teardown, then return), so it runs as a task that
+    is cancelled explicitly; a stop request is signalled via `stopping`."""
     state = state or RunState()
+    reload = reload or asyncio.Event()
     delay = _RETRY_FIRST
     while True:
+        reload.clear()
         cfg = load_config(config_path)
         started = time.monotonic()
         state.set("connecting")
         bbs = MeshCoreBBS(cfg)
-        error = ""
+        state.bbs = bbs
         heartbeat = Path(cfg.bbs.storage.db_path).parent / "heartbeat"
         watcher = asyncio.create_task(_watch_running(state, bbs, heartbeat, time.time()))
+        run = asyncio.create_task(bbs.start())
+        wake = asyncio.create_task(reload.wait())
         try:
-            await bbs.start()
+            await asyncio.wait({run, wake}, return_when=asyncio.FIRST_COMPLETED)
         except asyncio.CancelledError:
+            run.cancel()
+            await asyncio.gather(run, return_exceptions=True)
             raise
-        except (OSError, RuntimeError) as exc:
+        finally:
+            watcher.cancel()
+            wake.cancel()
+
+        if not run.done():  # reload requested while the BBS was running
+            run.cancel()
+            await asyncio.gather(run, return_exceptions=True)
+            _LOGGER.info("Settings changed — BBS restarted with the new configuration.")
+            delay = _RETRY_FIRST
+            continue
+
+        error = ""
+        exc = run.exception() if not run.cancelled() else None
+        if isinstance(exc, (OSError, RuntimeError)):
             # Companion not reachable / not answering: one line, no traceback.
             error = f"Companion connection failed: {exc}"
             _LOGGER.error(error)
-        except Exception as exc:
+        elif exc is not None:
             error = f"BBS failed: {exc}"
-            _LOGGER.exception("BBS failed.")
-        finally:
-            watcher.cancel()
-        if not error:
+            _LOGGER.error("BBS failed.", exc_info=exc)
+        else:
             if stopping.is_set():
                 state.set("stopped")
                 return
@@ -183,8 +167,59 @@ async def serve(config_path: Path, stopping: asyncio.Event, state: RunState | No
             delay = _RETRY_FIRST  # it ran stably for a while — start over
         _LOGGER.info(f"Restarting in {delay:.0f} s.")
         state.set("waiting", error, retry_at=time.time() + delay)
-        await asyncio.sleep(delay)
+        try:
+            await asyncio.wait_for(reload.wait(), timeout=delay)  # a settings change skips the wait
+        except TimeoutError:
+            pass
         delay = min(delay * 2, _RETRY_MAX)
+
+
+async def admin_rpc(sock: Path, cmd: str, args: dict[str, Any] | None = None, timeout: float = 90) -> Any:
+    """One request over the running BBS's admin socket (same protocol as admin.py)."""
+    try:
+        reader, writer = await asyncio.wait_for(asyncio.open_unix_connection(str(sock)), 5)
+    except (OSError, TimeoutError) as exc:
+        raise RuntimeError("BBS not connected to its companion") from exc
+    try:
+        writer.write(json.dumps({"cmd": cmd, "args": args or {}}).encode() + b"\n")
+        await writer.drain()
+        line = await asyncio.wait_for(reader.readline(), timeout)
+    finally:
+        writer.close()
+    reply = json.loads(line or b"{}")
+    if not reply.get("ok"):
+        raise RuntimeError(str(reply.get("error") or "no answer"))
+    return reply.get("data")
+
+
+class PluginControl:
+    """What the web page may do with the running BBS (web.Control)."""
+
+    def __init__(self, data_dir: Path, db_path: str, reload: asyncio.Event) -> None:
+        self._config = data_dir / CONFIG_FILE
+        self._data_dir = data_dir
+        self._sock = socket_path(db_path)
+        self._reload = reload
+
+    def get_settings(self) -> dict[str, Any]:
+        return settings.get_settings(self._config)
+
+    async def save_settings(self, data: dict[str, Any]) -> dict[str, Any]:
+        before = settings.get_settings(self._config)["config"]["openhop"]
+        settings.save(self._config, settings.apply(self._config, data))
+        write_effective_config(self._data_dir)
+        self._reload.set()
+        result = self.get_settings()
+        # The web API itself (port, bind, openHop URL) only changes with the process.
+        result["plugin_restart_needed"] = result["config"]["openhop"] != before
+        return result
+
+    async def send_advert(self, flood: bool) -> str:
+        return str(await admin_rpc(self._sock, "advert", {"flood": flood}))
+
+    async def send_channel_adverts(self) -> str:
+        sent = await admin_rpc(self._sock, "advert-channels")
+        return "Sent to " + (", ".join(sent) if sent else "no channel")
 
 
 async def _main() -> None:
@@ -195,12 +230,13 @@ async def _main() -> None:
     cfg = load_config(config_path)
     _setup_logging(cfg.bbs.logging.level, cfg.bbs.logging.file)
     _LOGGER.info(
-        f"MeshCore BBS as openHop plugin {os.environ.get('OPENHOP_PLUGIN_ID', '?')}: "
+        f"MeshCore BBS {__version__} as openHop plugin {os.environ.get('OPENHOP_PLUGIN_ID', '?')}: "
         f"data {data_dir}, companion {cfg.connection.type} "
         f"{cfg.connection.tcp.host}:{cfg.connection.tcp.port}"
     )
 
     stopping = asyncio.Event()
+    reload = asyncio.Event()
     task = asyncio.current_task()
     assert task is not None
 
@@ -213,9 +249,10 @@ async def _main() -> None:
         loop.add_signal_handler(sig, _stop)
 
     state = RunState()
-    runner = await _start_web(plugin_opts, cfg, state)
+    control = PluginControl(data_dir, cfg.bbs.storage.db_path, reload)
+    runner = await _start_web(plugin_opts, cfg, state, WebUsers(data_dir / WEBUSERS_FILE), control)
     try:
-        await serve(config_path, stopping, state)
+        await serve(config_path, stopping, state, reload)
     except asyncio.CancelledError:
         pass
     finally:
@@ -224,13 +261,16 @@ async def _main() -> None:
     _LOGGER.info("Stopped.")
 
 
-async def _start_web(plugin_opts: dict[str, Any], cfg: Any, state: RunState) -> Any:
+async def _start_web(
+    plugin_opts: dict[str, Any], cfg: Any, state: RunState, users: WebUsers, control: PluginControl
+) -> Any:
     """Start the API for the openHop web page; failures never stop the BBS."""
     web_opts = plugin_opts.get("web") or {}
     if not web_opts.get("enabled", True):
         return None
     info = {
         "name": cfg.bbs.name,
+        "version": __version__,
         "companion": f"{cfg.connection.tcp.host}:{cfg.connection.tcp.port}"
         if cfg.connection.type == "tcp" else cfg.connection.type,
         "rooms_configured": list(cfg.bbs.rooms.names),
@@ -240,6 +280,8 @@ async def _start_web(plugin_opts: dict[str, Any], cfg: Any, state: RunState) -> 
         OpenHopAuth(str(plugin_opts.get("url") or "http://127.0.0.1:8000")),
         state,
         info,
+        users,
+        control,
     )
     try:
         return await start_web(app, str(web_opts.get("bind", "0.0.0.0")), int(web_opts.get("port", 8091)))

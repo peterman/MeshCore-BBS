@@ -37,7 +37,9 @@ not the app's native Room Server UI.
   file at the given path if missing (default `config/config.yaml`). Sections: connection (tcp/serial/ble),
   radio (freq/bw/sf/cr/tx_power in MeshCore units, None = leave as-is),
   bbs (name, latitude, longitude, language, strings + 7 nested sub-sections):
-  `advert` (enabled, flood, times, flood_scope),
+  `advert` (enabled, flood, times, flood_scope, interval_hours — 0 = off,
+  else `_run_every` every N h, min. 1 via `_valid_interval_hours`),
+  `listen` (channels, commands ⊆ CHANNEL_COMMANDS, rate_limit; `_valid_listen`),
   `channels` (a LIST of per-channel adverts, each `name` + `times` +
   `text` with `{name}` placeholder; validated by `_valid_channels`,
   which drops nameless/non-mapping entries with a warning),
@@ -240,6 +242,41 @@ not the app's native Room Server UI.
   openHop's SPA fallback returns HTML), then the port from openHop's plugin
   settings endpoint (default 8091).
   Tests: `tests/test_openhop_web.py` (fake openHop for /auth/verify).
+  0.3.1: `settings.py` covers EVERY config key (connection.tcp, radio, all
+  of bbs except storage.db_path, mqtt, openhop): `get_settings()` returns
+  the effective values via the real loader (`_effective()`, defaults
+  included, MQTT passwords replaced by `password_set`), `apply()` validates
+  each section (`_v_*`, readable ValueError), keeps unknown keys and loads
+  the result once like the BBS. Config helpers live in `pluginconfig.py`
+  (re-exported by __main__). TCP keepalive (`connection.tcp.keepalive`,
+  plugin default 60 s) stops openHop's 120 s idle disconnects.
+  0.3.0: own web logins (`webauth.py`: `webusers.json`, scrypt, roles
+  viewer < moderator < admin, in-memory sessions 12 h via header
+  `X-BBS-Session`, lockout after 5 failures; openHop login = admin). Route
+  roles are declared in web.py's `routes` table. `settings.py` edits
+  `bbs.advert` (incl. interval_hours, flood_scope), `bbs.channels` and
+  `bbs.listen` in config.json with the core validators; `PluginControl` in
+  __main__ saves, rewrites the effective config and sets the `reload`
+  event — `serve()` runs `bbs.start()` as a task and restarts it at once.
+  Adverts from the page go through the BBS admin socket (`admin_rpc`).
+- `app/bbs/channelcmd.py` — `ChannelCommands`: answers `bbs.listen.commands`
+  (subset of `CHANNEL_COMMANDS` = help, ping, weather, solar, stats — no
+  pubkey in channel messages, so nothing identity-bound) posted in
+  `bbs.listen.channels`. `split_sender()` parses "Name: text"; replies are
+  prefixed `@[sender]`, byte-chunked to max_len minus the "<bbs name>: "
+  prefix, rate-limited per channel (sliding 60 s, silent drop); own and
+  unknown/disabled commands are ignored. Wired in bbs.py: channel slots
+  resolved via `_resolve_channel()` (created if absent) into `_listen_idx`,
+  `CHANNEL_MSG_RECV` → `_on_channel_msg_recv` → `send_chan_msg`.
+- `app/bbs/scope.py` — inbound scope check (`bbs.inbound_scope`):
+  `region_key()` = SHA-256("#"+name)[:16], `transport_code()` = HMAC-SHA256
+  over [payload_type]+payload, first 2 bytes LE, 0/FFFF reserved — verified
+  identical to openHop's `transport_keys.py`. `check(rx, expected)` judges
+  an RX_LOG_DATA payload: FLOOD → "unscoped flood", TRANSPORT_* → code must
+  match one expected region, DIRECT → not checked. bbs.py claims the RX-log
+  entry per DM (TXT_MSG) / answered channel command (GRP_TXT) via
+  `_claim_rx_log(payload_type)`, `_check_scope()` only LOGS + keeps the last
+  20 in `scope_warnings` — never drops a message.
 - `app/bbs/commands.py` — async command parser. `handle()` is async; sync
   handlers are dispatched transparently via `asyncio.iscoroutine`. Depends
   only on `BBSStore`, `CommandPlugin`, and `Messages`

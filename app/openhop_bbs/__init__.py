@@ -20,4 +20,11 @@ which inside a wheel would be the venv) and logging goes to stdout, which
 openHop captures in logs/plugin.log.
 """
 
+from importlib.metadata import PackageNotFoundError, version
+
 PLUGIN_ID = "meshcore-bbs"
+
+try:
+    __version__ = version("meshcore-bbs-openhop")
+except PackageNotFoundError:  # running from a source checkout
+    __version__ = "dev"

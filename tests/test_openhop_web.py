@@ -8,6 +8,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from bbs.store import BBSStore
 from openhop_bbs.web import OpenHopAuth, RunState, build_app
+from openhop_bbs.webauth import WebUsers
 
 _GOOD = {"Authorization": "Bearer good-jwt"}
 
@@ -47,20 +48,50 @@ def db_path(tmp_path):
     return str(path)
 
 
+class _FakeControl:
+    def __init__(self) -> None:
+        self.saved: list = []
+        self.adverts: list = []
+
+    def get_settings(self):
+        return {"advert": {"enabled": False}, "channels": [], "listen": {}}
+
+    async def save_settings(self, data):
+        if data.get("bad"):
+            raise ValueError("bad input")
+        self.saved.append(data)
+        return self.get_settings()
+
+    async def send_advert(self, flood):
+        self.adverts.append("flood" if flood else "zero-hop")
+        return "Advert sent."
+
+    async def send_channel_adverts(self):
+        self.adverts.append("channels")
+        return "Sent to #test"
+
+
 @pytest.fixture
-async def env(db_path):
+async def env(db_path, tmp_path):
     fake = _FakeOpenHop()
     openhop = TestServer(fake.app())
     await openhop.start_server()
     state = RunState()
+    users = WebUsers(tmp_path / "webusers.json")
+    users.create("mod", "modpass123", "moderator")
+    users.create("view", "viewpass123", "viewer")
+    control = _FakeControl()
     app = build_app(
         db_path,
         OpenHopAuth(str(openhop.make_url(""))),
         state,
-        {"name": "Test BBS", "companion": "127.0.0.1:5000", "rooms_configured": ["lobby"]},
+        {"name": "Test BBS", "version": "9.9.9", "companion": "127.0.0.1:5000", "rooms_configured": ["lobby"]},
+        users,
+        control,
     )
     client = TestClient(TestServer(app))
     await client.start_server()
+    client.control = control
     yield client, fake, state, openhop
     await client.close()
     await openhop.close()
@@ -96,6 +127,11 @@ class TestAuth:
         assert resp.status == 503
         assert "openHop" in (await resp.json())["error"]
 
+    async def test_cors_allows_the_session_header(self, env):
+        client, *_ = env
+        resp = await client.options("/api/status")
+        assert "X-BBS-Session" in resp.headers["Access-Control-Allow-Headers"]
+
     async def test_preflight_needs_no_auth_and_has_cors(self, env):
         client, *_ = env
         resp = await client.options("/api/status")
@@ -118,6 +154,8 @@ class TestData:
         assert body["phase"] == "waiting"
         assert body["last_error"].startswith("Companion connection failed")
         assert body["counts"] == {"users": 1, "posts": 2, "rooms": 1}
+        assert body["version"] == "9.9.9"
+        assert body["role"] == "admin"
 
     async def test_rooms_with_members(self, env):
         client, *_ = env
@@ -193,3 +231,146 @@ class TestEffectiveName:
         state.name = "FTL M1-BBS"
         body = await (await client.get("/api/status", headers=_GOOD)).json()
         assert body["name"] == "FTL M1-BBS"
+
+
+async def _login(client, user, password):
+    resp = await client.post("/api/login", json={"username": user, "password": password})
+    return resp.status, (await resp.json())
+
+
+class TestWebLogins:
+    async def test_login_and_me(self, env):
+        client, *_ = env
+        st, body = await _login(client, "mod", "modpass123")
+        assert st == 200 and body["role"] == "moderator"
+        me = await (await client.get("/api/me", headers={"X-BBS-Session": body["token"]})).json()
+        assert me == {"user": "mod", "role": "moderator", "via": "web"}
+
+    async def test_wrong_password(self, env):
+        client, *_ = env
+        st, body = await _login(client, "mod", "nope-nope")
+        assert st == 401
+
+    async def test_login_works_without_openhop(self, env):
+        client, _, _, openhop = env
+        await openhop.close()
+        st, body = await _login(client, "view", "viewpass123")
+        assert st == 200
+        resp = await client.get("/api/status", headers={"X-BBS-Session": body["token"]})
+        assert resp.status == 200
+
+    async def test_bad_session_is_rejected(self, env):
+        client, *_ = env
+        resp = await client.get("/api/status", headers={"X-BBS-Session": "forged"})
+        assert resp.status == 401
+
+    async def test_logout_ends_the_session(self, env):
+        client, *_ = env
+        _, body = await _login(client, "view", "viewpass123")
+        h = {"X-BBS-Session": body["token"]}
+        assert (await client.post("/api/logout", headers=h)).status == 200
+        assert (await client.get("/api/status", headers=h)).status == 401
+
+
+class TestRoles:
+    async def _h(self, client, user, pw):
+        _, body = await _login(client, user, pw)
+        return {"X-BBS-Session": body["token"]}
+
+    async def test_viewer_reads_but_cannot_delete_or_advert(self, env):
+        client, *_ = env
+        h = await self._h(client, "view", "viewpass123")
+        assert (await client.get("/api/rooms", headers=h)).status == 200
+        assert (await client.post("/api/posts/1/delete", headers=h)).status == 403
+        assert (await client.post("/api/advert", json={}, headers=h)).status == 403
+        assert (await client.get("/api/settings", headers=h)).status == 403
+
+    async def test_moderator_deletes_and_adverts_but_no_settings(self, env):
+        client, *_ = env
+        h = await self._h(client, "mod", "modpass123")
+        assert (await client.post("/api/posts/1/delete", headers=h)).status == 200
+        resp = await client.post("/api/advert", json={"kind": "flood"}, headers=h)
+        assert (await resp.json())["ok"] is True
+        assert client.control.adverts == ["flood"]
+        assert (await client.get("/api/settings", headers=h)).status == 403
+        assert (await client.get("/api/webusers", headers=h)).status == 403
+
+    async def test_openhop_login_is_admin(self, env):
+        client, *_ = env
+        assert (await client.get("/api/settings", headers=_GOOD)).status == 200
+        me = await (await client.get("/api/me", headers=_GOOD)).json()
+        assert me["role"] == "admin" and me["via"] == "openhop"
+
+
+class TestSettingsAndAdverts:
+    async def test_save_settings(self, env):
+        client, *_ = env
+        resp = await client.post("/api/settings", json={"advert": {"enabled": True}}, headers=_GOOD)
+        assert resp.status == 200 and (await resp.json())["restarted"] is True
+        assert client.control.saved == [{"advert": {"enabled": True}}]
+
+    async def test_invalid_settings_give_400(self, env):
+        client, *_ = env
+        resp = await client.post("/api/settings", json={"bad": True}, headers=_GOOD)
+        assert resp.status == 400 and (await resp.json())["error"] == "bad input"
+
+    async def test_non_json_body_gives_400(self, env):
+        client, *_ = env
+        resp = await client.post("/api/settings", data="nope", headers=_GOOD)
+        assert resp.status == 400
+
+    async def test_channel_adverts(self, env):
+        client, *_ = env
+        body = await (await client.post("/api/advert", json={"kind": "channels"}, headers=_GOOD)).json()
+        assert body["message"] == "Sent to #test"
+
+
+class TestWebAccounts:
+    async def test_admin_manages_accounts(self, env):
+        client, *_ = env
+        r = await client.post("/api/webusers", json={"username": "neu", "password": "neupass123", "role": "viewer"}, headers=_GOOD)
+        assert r.status == 200
+        names = [u["username"] for u in (await r.json())["users"]]
+        assert "neu" in names
+        r = await client.post("/api/webusers/neu/role", json={"role": "admin"}, headers=_GOOD)
+        assert {u["username"]: u["role"] for u in (await r.json())["users"]}["neu"] == "admin"
+        r = await client.post("/api/webusers/neu/delete", headers=_GOOD)
+        assert "neu" not in [u["username"] for u in (await r.json())["users"]]
+
+    async def test_account_errors_are_400(self, env):
+        client, *_ = env
+        r = await client.post("/api/webusers", json={"username": "x", "password": "short", "role": "viewer"}, headers=_GOOD)
+        assert r.status == 400 and "password" in (await r.json())["error"]
+
+    async def test_users_never_contain_hashes(self, env):
+        client, *_ = env
+        body = await (await client.get("/api/webusers", headers=_GOOD)).json()
+        assert all(set(u) == {"username", "role", "created"} for u in body["users"])
+
+    async def test_own_password_change(self, env):
+        client, *_ = env
+        _, body = await _login(client, "view", "viewpass123")
+        h = {"X-BBS-Session": body["token"]}
+        r = await client.post("/api/me/password", json={"old": "wrong", "new": "newpass123"}, headers=h)
+        assert r.status == 400
+        r = await client.post("/api/me/password", json={"old": "viewpass123", "new": "newpass123"}, headers=h)
+        assert r.status == 200
+        assert (await _login(client, "view", "newpass123"))[0] == 200
+
+
+class TestScopeWarningsInStatus:
+    async def test_status_lists_scope_warnings(self, env):
+        from types import SimpleNamespace
+        client, _, state, _ = env
+        state.bbs = SimpleNamespace(
+            scope_warnings=[{"time": 1.0, "what": "DM from 'Alice'", "reason": "unscoped flood"}],
+            inbound_scope=["de-sn-dd"],
+        )
+        body = await (await client.get("/api/status", headers=_GOOD)).json()
+        assert body["inbound_scope"] == ["de-sn-dd"]
+        assert body["scope_warnings"][0]["reason"] == "unscoped flood"
+
+    async def test_status_without_running_bbs(self, env):
+        client, *_ = env
+        body = await (await client.get("/api/status", headers=_GOOD)).json()
+        assert body["scope_warnings"] == [] and body["inbound_scope"] == []

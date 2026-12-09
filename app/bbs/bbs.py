@@ -11,7 +11,9 @@ from pathlib import Path
 
 from meshcore import EventType, MeshCore
 
+from bbs import scope
 from bbs.adminserver import AdminServer, Handler, socket_path
+from bbs.channelcmd import ChannelCommands
 from bbs.commands import CommandRouter
 from bbs.config import AppConfig, ChannelConfig
 from bbs.connection import create_connection
@@ -28,6 +30,8 @@ _HEARTBEAT_INTERVAL = 30.0  # seconds between heartbeat-file touches
 _RX_LOG_MAX_AGE = 5.0       # seconds an RX-log entry stays attributable to a DM
 _RX_LOG_BUFFER = 8          # recent packets to keep for matching
 _PAYLOAD_TYPE_TXT_MSG = 2   # MeshCore PAYLOAD_TYPE_TXT_MSG (adverts are 4)
+_PAYLOAD_TYPE_GRP_TXT = 5   # channel (group) text message
+_SCOPE_WARNINGS_KEPT = 20
 
 
 def _parse_rx_log_data(rx: dict) -> dict:
@@ -78,6 +82,10 @@ class MeshCoreBBS:
         self._store = BBSStore(cfg.bbs.storage.db_path)
         self._router: CommandRouter | None = None
         self._messages = Messages(cfg.bbs.language, cfg.bbs.strings)
+        # bbs.listen: channel slot → channel name, and the command handler.
+        self._channel_cmds: ChannelCommands | None = None
+        self._listen_idx: dict[int, str] = {}
+        self._scope_warnings: deque[dict] = deque(maxlen=_SCOPE_WARNINGS_KEPT)
         # Reference to the task running start()'s main loop, so
         # _on_disconnected() can trigger an orderly shutdown (-> the finally
         # block) instead of killing the process from inside a callback task.
@@ -187,6 +195,9 @@ class MeshCoreBBS:
         self._store.connect()
         for room in self._cfg.bbs.rooms.names:
             self._store.create_room(room, created_by="config")
+        plugins = load_plugins(
+            self._cfg.bbs.features.commands, self._cfg.bbs.features, self._messages
+        )
         self._router = CommandRouter(
             self._store,
             max_message_length=self._cfg.bbs.messaging.max_len,
@@ -196,10 +207,9 @@ class MeshCoreBBS:
             rate_limit=self._cfg.bbs.messaging.rate_limit,
             messages=self._messages,
             additional_commands=self._cfg.bbs.features.commands,
-            plugins=load_plugins(
-                self._cfg.bbs.features.commands, self._cfg.bbs.features, self._messages
-            ),
+            plugins=plugins,
         )
+        self._setup_channel_commands(plugins)
 
         self._start_scheduled_tasks()
 
@@ -221,6 +231,8 @@ class MeshCoreBBS:
         _on_connected = self._mc.subscribe(EventType.CONNECTED, self._on_connected)
         _on_disconnected = self._mc.subscribe(EventType.DISCONNECTED, self._on_disconnected)
         _on_contact_msg_recv = self._mc.subscribe(EventType.CONTACT_MSG_RECV, self._on_contact_msg_recv)
+        await self._resolve_listen_channels()
+        _on_channel_msg_recv = self._mc.subscribe(EventType.CHANNEL_MSG_RECV, self._on_channel_msg_recv)
         _on_rx_log_data = self._mc.subscribe(EventType.RX_LOG_DATA, self._on_rx_log_data)
 
         if self._cfg.bbs.advert.enabled:
@@ -261,6 +273,7 @@ class MeshCoreBBS:
             self._mc.unsubscribe(_on_connected)
             self._mc.unsubscribe(_on_disconnected)
             self._mc.unsubscribe(_on_contact_msg_recv)
+            self._mc.unsubscribe(_on_channel_msg_recv)
             self._mc.unsubscribe(_on_rx_log_data)
 
             await self._mc.stop_auto_message_fetching()
@@ -280,6 +293,9 @@ class MeshCoreBBS:
                             immediate=True),
             "heartbeat",
         )
+        keepalive = self._cfg.connection.tcp.keepalive
+        if self._cfg.connection.type == "tcp" and keepalive > 0:
+            self._spawn(self._run_every(keepalive, self._keepalive, "Companion keepalive"), "keepalive")
         if cfg.rooms.timeout > 0:
             interval = max(60, cfg.rooms.timeout * 60 // 4)
             _LOGGER.info(
@@ -295,6 +311,14 @@ class MeshCoreBBS:
             self._spawn(
                 self._run_daily(cfg.advert.times, self._send_scheduled_advert, "Scheduled advert"),
                 "advert_times",
+            )
+        if cfg.advert.interval_hours > 0:
+            _LOGGER.info(f"Advert interval active: every {cfg.advert.interval_hours:g} h.")
+            self._spawn(
+                self._run_every(
+                    cfg.advert.interval_hours * 3600, self._send_scheduled_advert, "Interval advert"
+                ),
+                "advert_interval",
             )
         for channel in cfg.channels:
             if not channel.times:
@@ -376,6 +400,9 @@ class MeshCoreBBS:
             await self._mqtt.publish_packet(payload)
 
     def _claim_rx_log_for_dm(self) -> dict | None:
+        return self._claim_rx_log(_PAYLOAD_TYPE_TXT_MSG)
+
+    def _claim_rx_log(self, payload_type: int) -> dict | None:
         """Return and remove the RX-log entry most likely belonging to the
         DM being handled right now.
 
@@ -390,7 +417,7 @@ class MeshCoreBBS:
         for i, (ts, payload) in enumerate(self._rx_log_recent):
             if now - ts > _RX_LOG_MAX_AGE:
                 continue
-            if payload.get("payload_type") == _PAYLOAD_TYPE_TXT_MSG:
+            if payload.get("payload_type") == payload_type:
                 del self._rx_log_recent[i]
                 return payload
         return None
@@ -436,6 +463,10 @@ class MeshCoreBBS:
                 candidate += datetime.timedelta(days=1)
             candidates.append(candidate)
         return min(candidates).timestamp()
+
+    async def _keepalive(self) -> None:
+        """Cheap query so an idle-timeout on the companion side never fires."""
+        await self._require_mc().commands.get_time()
 
     async def _send_scheduled_advert(self) -> None:
         await self._require_mc().commands.send_advert(flood=self._cfg.bbs.advert.flood)
@@ -546,6 +577,69 @@ class MeshCoreBBS:
             None,
         )
 
+    def _setup_channel_commands(self, plugins: list) -> None:
+        listen = self._cfg.bbs.listen
+        if not listen.channels or not listen.commands:
+            return
+        self._channel_cmds = ChannelCommands(
+            listen.commands,
+            self._store,
+            {p.name: p for p in plugins},
+            self._messages,
+            lambda: self._cfg.bbs.name,
+            max_len=self._cfg.bbs.messaging.max_len,
+            rate_limit=listen.rate_limit,
+        )
+
+    async def _resolve_listen_channels(self) -> None:
+        """Map device channel slots to the bbs.listen channels (creating them if absent)."""
+        if self._channel_cmds is None:
+            return
+        for name in self._cfg.bbs.listen.channels:
+            try:
+                self._listen_idx[await self._resolve_channel(name)] = name
+            except (RuntimeError, OSError) as exc:
+                _LOGGER.warning(f"Channel '{name}' for channel commands unavailable: {exc}")
+        if self._listen_idx:
+            _LOGGER.info(
+                f"Channel commands active in {', '.join(self._listen_idx.values())}: "
+                f"{', '.join('!' + c for c in self._channel_cmds.commands)}."
+            )
+
+    async def _on_channel_msg_recv(self, event) -> None:
+        payload = event.payload or {}
+        idx = payload.get("channel_idx")
+        channel = self._listen_idx.get(idx) if isinstance(idx, int) else None
+        if channel is None or self._channel_cmds is None:
+            return
+        signal = {"snr": payload.get("SNR"), "hops": payload.get("path_len")}
+        rx = self._claim_rx_log(_PAYLOAD_TYPE_GRP_TXT)
+        replies = await self._channel_cmds.handle(channel, str(payload.get("text", "")), signal)
+        if replies and rx:
+            self._check_scope(rx, f"channel command in {channel} ({payload.get('text', '')!r})")
+        for i, msg in enumerate(replies):
+            if i:
+                await asyncio.sleep(self._cfg.bbs.messaging.inter_delay)
+            await self._require_mc().commands.send_chan_msg(idx, msg)
+        if replies:
+            _LOGGER.info(f"Channel {channel}: answered {payload.get('text', '')!r}.")
+
+    @property
+    def inbound_scope(self) -> list[str]:
+        return list(self._cfg.bbs.inbound_scope)
+
+    @property
+    def scope_warnings(self) -> list[dict]:
+        """Recent bbs.inbound_scope mismatches, newest last."""
+        return list(self._scope_warnings)
+
+    def _check_scope(self, rx: dict, what: str) -> None:
+        reason = scope.check(rx, self._cfg.bbs.inbound_scope)
+        if reason is None:
+            return
+        _LOGGER.warning(f"Scope warning: {what} — {reason} (handled anyway).")
+        self._scope_warnings.append({"time": time.time(), "what": what, "reason": reason})
+
     async def _on_contact_msg_recv(self, event):
         """Handle an incoming direct message.
 
@@ -583,6 +677,8 @@ class MeshCoreBBS:
         # state and silently drop messages the user never received.
         rx = self._claim_rx_log_for_dm()
         signal_info = _parse_rx_log_data(rx) if rx else None
+        if rx:
+            self._check_scope(rx, f"DM from '{sender_name}'")
         if signal_info is not None:
             # Feed the per-user signal history (powers the !ping trend line).
             # A malformed firmware value must not break DM handling.

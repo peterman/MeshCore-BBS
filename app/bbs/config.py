@@ -1,6 +1,7 @@
 """Configuration loader for the MeshCore BBS."""
 
 import logging
+import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -53,6 +54,9 @@ class TcpConfig:
     """Settings for connection.type == "tcp"."""
     host: str = "127.0.0.1"
     port: int = 5000
+    # Seconds between cheap queries to the companion (0 = off). Companion
+    # servers like openHop drop idle TCP clients (openHop: after 120 s).
+    keepalive: int = 0
 
 
 @dataclass
@@ -85,6 +89,7 @@ class AdvertConfig:
     flood: bool = False
     times: list[str] = field(default_factory=list)
     flood_scope: str = ""
+    interval_hours: float = 0.0  # 0 = off; else an advert every N hours (min. 1)
 
 
 @dataclass
@@ -143,6 +148,19 @@ class FeaturesConfig:
     plugins: dict[str, dict] = field(default_factory=dict)
 
 
+# Commands the BBS may answer publicly in a channel. Everything else needs
+# a user identity (pubkey), which channel messages do not carry.
+CHANNEL_COMMANDS = ("help", "ping", "weather", "solar", "stats")
+
+
+@dataclass
+class ListenConfig:
+    """Channels in which the BBS answers selected !commands publicly."""
+    channels: list[str] = field(default_factory=list)   # e.g. ['#bbs'] — empty = off
+    commands: list[str] = field(default_factory=lambda: ["help", "ping"])
+    rate_limit: int = 4                                  # replies per channel per minute (0 = no limit)
+
+
 @dataclass
 class BbsConfig:
     """Behavioral settings for the BBS."""
@@ -153,6 +171,10 @@ class BbsConfig:
     strings: dict[str, str] = field(default_factory=dict)
     advert: AdvertConfig = field(default_factory=AdvertConfig)
     channels: list[ChannelConfig] = field(default_factory=list)
+    listen: ListenConfig = field(default_factory=ListenConfig)
+    # Regions incoming DMs / channel commands are expected to be scoped to;
+    # a mismatch is only logged (bbs/scope.py). Empty = no check.
+    inbound_scope: list[str] = field(default_factory=list)
     rooms: RoomsConfig = field(default_factory=RoomsConfig)
     messaging: MessagingConfig = field(default_factory=MessagingConfig)
     storage: StorageConfig = field(default_factory=StorageConfig)
@@ -203,6 +225,69 @@ class AppConfig:
     radio: RadioConfig = field(default_factory=RadioConfig)
     bbs: BbsConfig = field(default_factory=BbsConfig)
     mqtt: MqttConfig = field(default_factory=MqttConfig)
+
+
+_MIN_ADVERT_INTERVAL_H = 1.0
+_SCOPE_NAME_RE = re.compile(r"^[a-z0-9-]{1,32}$")
+
+
+def _valid_scopes(raw: object) -> list[str]:
+    """bbs.inbound_scope: region names like 'de-sn-dd' (a leading '#' is dropped)."""
+    items = raw if isinstance(raw, list) else [raw] if isinstance(raw, str) else []
+    out: list[str] = []
+    for item in items:
+        if not isinstance(item, str):
+            continue
+        name = item.strip().lstrip("#").lower()
+        if not name:
+            continue
+        if _SCOPE_NAME_RE.match(name):
+            if name not in out:
+                out.append(name)
+        else:
+            _LOGGER.warning(f"bbs.inbound_scope: invalid region {item!r} — ignored.")
+    return out
+
+
+def _valid_listen(raw: object) -> ListenConfig:
+    """bbs.listen: channel names as strings, only CHANNEL_COMMANDS, rate >= 0."""
+    if not isinstance(raw, dict):
+        _LOGGER.warning("bbs.listen: expected a mapping — channel commands off.")
+        return ListenConfig()
+    channels = [str(c).strip() for c in (raw.get("channels") or []) if str(c).strip()]
+    commands = []
+    for c in raw.get("commands", ListenConfig().commands) or []:
+        name = str(c).strip().lstrip("!").lower()
+        if name in CHANNEL_COMMANDS:
+            if name not in commands:
+                commands.append(name)
+        else:
+            _LOGGER.warning(
+                f"bbs.listen.commands: {c!r} is not available in channels "
+                f"(allowed: {', '.join(CHANNEL_COMMANDS)}) — ignored."
+            )
+    try:
+        rate = max(0, int(raw.get("rate_limit", ListenConfig.rate_limit)))
+    except (TypeError, ValueError):
+        rate = ListenConfig.rate_limit
+    return ListenConfig(channels=channels, commands=commands, rate_limit=rate)
+
+
+def _valid_interval_hours(raw: object) -> float:
+    """bbs.advert.interval_hours: 0 = off; anything else at least 1 h (airtime)."""
+    try:
+        hours = float(raw)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        _LOGGER.warning(f"bbs.advert.interval_hours: invalid value {raw!r} — interval adverts off.")
+        return 0.0
+    if hours <= 0:
+        return 0.0
+    if hours < _MIN_ADVERT_INTERVAL_H:
+        _LOGGER.warning(
+            f"bbs.advert.interval_hours: {hours} is below {_MIN_ADVERT_INTERVAL_H:g} h — using {_MIN_ADVERT_INTERVAL_H:g} h."
+        )
+        return _MIN_ADVERT_INTERVAL_H
+    return hours
 
 
 def _valid_times(raw: list, section: str) -> list[str]:
@@ -360,6 +445,7 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> AppConfig:
         tcp=TcpConfig(
             host=tcp_raw.get("host", TcpConfig.host),
             port=tcp_raw.get("port", TcpConfig.port),
+            keepalive=max(0, int(tcp_raw.get("keepalive", TcpConfig.keepalive) or 0)),
         ),
         serial=SerialConfig(
             port=serial_raw.get("port", SerialConfig.port),
@@ -382,8 +468,11 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> AppConfig:
             flood=advert_raw.get("flood", AdvertConfig.flood),
             times=_valid_times(advert_raw.get("times", []), "bbs.advert.times"),
             flood_scope=advert_raw.get("flood_scope", AdvertConfig.flood_scope),
+            interval_hours=_valid_interval_hours(advert_raw.get("interval_hours", AdvertConfig.interval_hours)),
         ),
         channels=_valid_channels(channels_raw),
+        listen=_valid_listen(bbs_raw.get("listen") or {}),
+        inbound_scope=_valid_scopes(bbs_raw.get("inbound_scope") or []),
         rooms=RoomsConfig(
             names=rooms_raw.get("names", ["lobby"]),
             timeout=int(rooms_raw.get("timeout", RoomsConfig.timeout)),

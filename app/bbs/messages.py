@@ -21,6 +21,10 @@ _LOGGER = logging.getLogger(__name__)
 # English template -> German template. Placeholders must match exactly
 # (enforced by a unit test).
 DE: dict[str, str] = {
+    # channel commands (bbs.listen, channelcmd.py)
+    "Channel commands: {cmds}. More via DM to {name}: !help": "Kanal-Befehle: {cmds}. Mehr per DM an {name}: !help",
+    "pong — SNR {snr} dB, {hops} hops": "pong — SNR {snr} dB, {hops} Hops",
+    "{users} users, {posts} posts, {rooms} rooms": "{users} Nutzer, {posts} Posts, {rooms} Räume",
     # generic / routing
     "Send !help for a list of commands.": "Sende !help für eine Befehlsliste.",
     "Unknown command '!{cmd}'. Send !help.": "Unbekannter Befehl '!{cmd}'. Sende !help.",

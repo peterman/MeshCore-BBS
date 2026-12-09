@@ -8,11 +8,53 @@ from bbs.config import (
     _APP_ROOT,
     _resolve,
     _valid_channels,
+    _valid_interval_hours,
     _valid_log_level,
     _valid_qos,
+    _valid_scopes,
     _valid_times,
     load_config,
 )
+
+
+class TestAdvertInterval:
+    def test_zero_and_negative_mean_off(self):
+        assert _valid_interval_hours(0) == 0.0
+        assert _valid_interval_hours(-3) == 0.0
+
+    def test_values_pass_through(self):
+        assert _valid_interval_hours(6) == 6.0
+        assert _valid_interval_hours("2.5") == 2.5
+
+    def test_below_one_hour_is_clamped(self):
+        assert _valid_interval_hours(0.25) == 1.0
+
+    def test_garbage_turns_it_off(self):
+        assert _valid_interval_hours("often") == 0.0
+        assert _valid_interval_hours(None) == 0.0
+
+    def test_loaded_from_yaml(self, tmp_path):
+        path = tmp_path / "c.yaml"
+        path.write_text("bbs:\n  advert:\n    interval_hours: 4\n")
+        assert load_config(path).bbs.advert.interval_hours == 4.0
+
+
+class TestTcpKeepalive:
+    def test_default_off_and_parsed(self, tmp_path):
+        path = tmp_path / "c.yaml"
+        path.write_text("connection:\n  tcp:\n    keepalive: 60\n")
+        assert load_config(path).connection.tcp.keepalive == 60
+        path.write_text("connection:\n  tcp:\n    keepalive: -5\n")
+        assert load_config(path).connection.tcp.keepalive == 0
+
+
+class TestInboundScope:
+    def test_normalised(self):
+        assert _valid_scopes(["#DE-SN-DD", "de-sn", "de-sn"]) == ["de-sn-dd", "de-sn"]
+        assert _valid_scopes("de-sn") == ["de-sn"]
+
+    def test_invalid_dropped(self):
+        assert _valid_scopes(["de sn", "", None, 5]) == []
 
 
 class TestTimes:

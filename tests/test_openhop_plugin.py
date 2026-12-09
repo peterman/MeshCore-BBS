@@ -69,7 +69,7 @@ class TestPackagingConsistency:
 class TestBuildConfig:
     def test_empty_config_gets_plugin_defaults(self, tmp_path):
         cfg = launcher.build_config({}, tmp_path)
-        assert cfg["connection"] == {"type": "tcp", "tcp": {"host": "127.0.0.1", "port": 5000}}
+        assert cfg["connection"] == {"type": "tcp", "tcp": {"host": "127.0.0.1", "port": 5000, "keepalive": 60}}
         assert cfg["bbs"]["storage"]["db_path"] == str(tmp_path / "bbs.db")
         assert cfg["bbs"]["logging"]["file"] == ""
 
@@ -79,7 +79,7 @@ class TestBuildConfig:
             tmp_path,
         )
         assert cfg["connection"]["type"] == "tcp"
-        assert cfg["connection"]["tcp"] == {"host": "127.0.0.1", "port": 5001}
+        assert cfg["connection"]["tcp"] == {"host": "127.0.0.1", "port": 5001, "keepalive": 60}
         assert cfg["bbs"]["name"] == "X"
         assert cfg["bbs"]["rooms"] == {"names": ["a"]}
 
@@ -181,3 +181,18 @@ class TestServe:
         stopping.set()
         await asyncio.wait_for(launcher.serve(fake_bbs, stopping), 1)
         assert _FakeBBS.starts == 1
+
+    async def test_reload_restarts_immediately(self, fake_bbs):
+        _FakeBBS.script = ["block", "block"]
+        stopping, reload = asyncio.Event(), asyncio.Event()
+        task = asyncio.create_task(launcher.serve(fake_bbs, stopping, None, reload))
+        for _ in range(20):
+            await asyncio.sleep(0)
+        assert _FakeBBS.starts == 1
+        reload.set()
+        for _ in range(20):
+            await asyncio.sleep(0)
+        assert _FakeBBS.starts == 2
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task

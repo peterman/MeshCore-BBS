@@ -8,48 +8,51 @@
   :root {
     --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #677085;
     --line: #e2e5eb; --accent: #2f6fdf; --ok: #1f9d55; --warn: #c27c0e; --bad: #c9372c;
-    --chip: #eef1f6;
+    --chip: #eef1f6; --field: #ffffff;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       --bg: #12151b; --panel: #1a1f27; --text: #e4e8ef; --muted: #8d96a8;
       --line: #2a313d; --accent: #6c9cff; --ok: #3ccf7f; --warn: #e5a53b; --bad: #ff6b5e;
-      --chip: #232a35;
+      --chip: #232a35; --field: #12151b;
     }
   }
   :root[data-theme="dark"] {
     --bg: #12151b; --panel: #1a1f27; --text: #e4e8ef; --muted: #8d96a8;
     --line: #2a313d; --accent: #6c9cff; --ok: #3ccf7f; --warn: #e5a53b; --bad: #ff6b5e;
-    --chip: #232a35;
+    --chip: #232a35; --field: #12151b;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text);
     font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
-    padding: 14px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header { display: flex; align-items: center; gap: 10px 12px; flex-wrap: wrap;
+    padding: 12px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
   header h1 { margin: 0; font-size: 17px; font-weight: 600; }
   .badge { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px;
     border-radius: 999px; background: var(--chip); font-size: 12px; color: var(--muted); }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
   .dot.running { background: var(--ok); } .dot.waiting { background: var(--bad); }
   .dot.connecting, .dot.starting { background: var(--warn); }
-  nav { display: flex; gap: 4px; margin-left: auto; }
-  nav button { border: 0; background: none; color: var(--muted); padding: 6px 12px;
+  nav { display: flex; gap: 4px; margin-left: auto; flex-wrap: wrap; }
+  nav button { border: 0; background: none; color: var(--muted); padding: 6px 10px;
     border-radius: 6px; font: inherit; cursor: pointer; }
   nav button.active { background: var(--chip); color: var(--text); font-weight: 600; }
+  nav button[hidden] { display: none; }
+  .who { font-size: 12px; color: var(--muted); display: flex; gap: 8px; align-items: center; }
   main { max-width: 1000px; margin: 0 auto; padding: 16px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin-bottom: 12px; }
   .card h2 { margin: 0 0 10px; font-size: 14px; font-weight: 600; }
+  .card p.hint { margin: -4px 0 10px; color: var(--muted); font-size: 12px; }
   .stat .v { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .stat .k { color: var(--muted); font-size: 12px; }
   dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
   dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; }
   .scroll { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; }
-  @media (max-width: 560px) { .wide { display: none; } th, td { padding: 8px 6px; } }
-  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
   th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  @media (max-width: 560px) { .wide { display: none; } th, td { padding: 8px 6px; } }
   tr.click { cursor: pointer; } tr.click:hover td, tr.sel td { background: var(--chip); }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
   .muted { color: var(--muted); }
@@ -60,10 +63,35 @@
   .post .body { flex: 1; overflow-wrap: anywhere; }
   .post .text { white-space: pre-wrap; }
   .post .meta { color: var(--muted); font-size: 12px; margin-bottom: 2px; }
-  button.del { border: 1px solid var(--line); background: none; color: var(--bad);
-    border-radius: 6px; padding: 2px 8px; cursor: pointer; font: inherit; font-size: 12px; height: fit-content; }
+  button.btn, button.del, button.link { font: inherit; cursor: pointer; border-radius: 6px; }
+  button.btn { border: 1px solid var(--accent); background: var(--accent); color: #fff; padding: 6px 12px; }
+  button.btn.sec { background: none; color: var(--accent); }
+  button.btn:disabled { opacity: .5; cursor: default; }
+  button.del { border: 1px solid var(--line); background: none; color: var(--bad); padding: 2px 8px; font-size: 12px; height: fit-content; }
+  button.link { border: 0; background: none; color: var(--accent); padding: 0; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .form { display: grid; grid-template-columns: max-content 1fr; gap: 10px 14px; align-items: center; }
+  @media (max-width: 560px) { .form { grid-template-columns: 1fr; } }
+  .form label { color: var(--muted); }
+  input[type=text], input[type=password], input[type=number], select, textarea {
+    font: inherit; color: var(--text); background: var(--field); border: 1px solid var(--line);
+    border-radius: 6px; padding: 6px 8px; width: 100%; max-width: 420px; }
+  input[type=number] { max-width: 120px; }
+  textarea { min-height: 52px; resize: vertical; }
+  .checks { display: flex; gap: 14px; flex-wrap: wrap; }
+  .checks label { color: var(--text); display: inline-flex; gap: 6px; align-items: center; }
+  .subnav { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .subnav button { border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted);
+    padding: 8px 10px; font: inherit; cursor: pointer; margin-bottom: -1px; }
+  .subnav button.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+  .stab[hidden] { display: none; }
+  .announce { border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-bottom: 8px; display: grid; gap: 8px; }
+  .msg { margin-top: 10px; font-size: 13px; }
+  .msg.ok { color: var(--ok); } .msg.err { color: var(--bad); }
   .notice { padding: 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); }
   .notice.err { border-color: var(--bad); }
+  .login { max-width: 360px; margin: 40px auto; }
+  .login input { max-width: none; }
   .empty { color: var(--muted); padding: 10px 0; }
   a { color: var(--accent); }
 </style>
@@ -72,45 +100,124 @@
 <header>
   <h1 id="title">MeshCore BBS</h1>
   <span class="badge"><span class="dot" id="dot"></span><span id="phase">…</span></span>
-  <nav>
+  <span class="badge" id="version" hidden></span>
+  <nav id="nav">
     <button data-tab="status" class="active" data-i18n="Status">Status</button>
     <button data-tab="rooms" data-i18n="Rooms">Rooms</button>
     <button data-tab="users" data-i18n="Users">Users</button>
+    <button data-tab="settings" data-i18n="Settings" data-role="admin" hidden>Settings</button>
+    <button data-tab="access" data-i18n="Access" data-role="admin" hidden>Access</button>
+    <button data-tab="account" data-i18n="Account" data-web hidden>Account</button>
   </nav>
+  <span class="who" id="who" hidden><span id="whoName"></span><button class="link" id="logout" data-i18n="Log out">Log out</button></span>
 </header>
 <main id="main"><div class="notice" data-i18n="Loading…">Loading…</div></main>
 
 <script>
 "use strict";
 // Served by openHop at /plugins/meshcore-bbs/ (static). Data comes from the
-// plugin's own API on another port; every call carries the openHop login,
-// which the plugin verifies against openHop's /auth/verify.
+// plugin's own API (same origin via reverse proxy, or its own port). Login:
+// the openHop login (admin) or an own web login with role
+// viewer / moderator / admin.
 const PLUGIN_ID = "meshcore-bbs";
-const TOKEN_KEY = "pymc_jwt_token";   // where the openHop web UI keeps its JWT
+const TOKEN_KEY = "pymc_jwt_token";          // where the openHop web UI keeps its JWT
+const SESSION_KEY = "meshcore_bbs_session";  // own web login (this page only)
 const DEFAULT_PORT = 8091;
+const ROLES = ["viewer", "moderator", "admin"];
 
 const DE = {
-  "Status": "Status", "Rooms": "Räume", "Users": "Nutzer", "Loading…": "Lade …",
+  "Status": "Status", "Rooms": "Räume", "Users": "Nutzer", "Settings": "Einstellungen", "Access": "Zugänge",
+  "Account": "Konto", "Log out": "Abmelden", "Loading…": "Lade …",
   "running": "läuft", "connecting": "verbindet", "waiting": "wartet", "starting": "startet", "stopped": "gestoppt",
   "Users_k": "Nutzer", "Posts_k": "Posts", "Rooms_k": "Räume",
   "BBS": "BBS", "Name": "Name", "Companion": "Companion", "State": "Zustand", "Since": "Seit",
   "Process uptime": "Prozess läuft seit", "Last error": "Letzter Fehler", "Next attempt": "Nächster Versuch",
+  "Version": "Version", "Role": "Rolle",
   "Room": "Raum", "Members": "Mitglieder", "Last post": "Letzter Post", "Select a room.": "Raum auswählen.",
   "No posts.": "Keine Posts.", "No rooms yet.": "Noch keine Räume.", "No users yet.": "Noch keine Nutzer.",
   "Delete": "Löschen", "Delete this post?": "Diesen Post löschen?", "Current room": "Aktueller Raum",
   "First seen": "Zuerst gesehen", "Last seen": "Zuletzt gesehen", "Key": "Schlüssel",
-  "Please log in to openHop first.": "Bitte zuerst in openHop anmelden.",
   "Open openHop": "openHop öffnen",
   "The BBS plugin API is not reachable at": "Die API des BBS-Plugins ist nicht erreichbar unter",
   "Is the plugin running and the port reachable from this browser?":
     "Läuft das Plugin, und ist der Port von diesem Browser aus erreichbar?",
-  "openHop rejected the login — please log in again.": "openHop hat die Anmeldung abgelehnt – bitte neu anmelden.",
-  "members": "Mitglieder", "ago": "her", "never": "nie", "in": "in",
+  "members": "Mitglieder", "never": "nie",
+  "Log in": "Anmelden", "User name": "Benutzername", "Password": "Passwort",
+  "Login failed.": "Anmeldung fehlgeschlagen.",
+  "Log in with a BBS account — or open this page from openHop while logged in there.":
+    "Mit einem BBS-Zugang anmelden — oder die Seite aus openHop heraus öffnen, wenn du dort angemeldet bist.",
+  "Send advert": "Advert senden", "Advert now": "Advert jetzt", "zero-hop": "Zero-Hop", "flood": "Flood",
+  "Channel announcements now": "Kanal-Ankündigungen jetzt",
+  "Adverts": "Adverts", "Advert at startup": "Advert beim Start", "Flood adverts": "Adverts als Flood",
+  "Daily times (UTC)": "Tägliche Zeiten (UTC)", "Interval (hours)": "Intervall (Stunden)",
+  "0 = off, at least 1": "0 = aus, mindestens 1", "Flood scope": "Flood-Scope",
+  "Region the BBS floods into, e.g. de-sn-dd; empty = none. Applies to everything the companion floods.":
+    "Region, in die die BBS flutet, z. B. de-sn-dd; leer = keine. Gilt für alles, was der Companion flutet.",
+  "e.g. 09:00, 21:00": "z. B. 09:00, 21:00",
+  "Channel announcements": "Kanal-Ankündigungen",
+  "Posted into a #channel at the given UTC times; {name} = BBS name.":
+    "Werden zu den angegebenen UTC-Zeiten in einen #Kanal gepostet; {name} = Name der BBS.",
+  "Channel": "Kanal", "Times (UTC)": "Zeiten (UTC)", "Text": "Text", "Remove": "Entfernen",
+  "Add announcement": "Ankündigung hinzufügen",
+  "Channel commands": "Kanal-Befehle",
+  "The BBS answers these !commands publicly in the listed channels (channels are created on the companion if missing).":
+    "Die BBS beantwortet diese !Befehle öffentlich in den genannten Kanälen (fehlende Kanäle werden auf dem Companion angelegt).",
+  "Listen in channels": "Kanäle", "e.g. #bbs": "z. B. #bbs", "Commands": "Befehle",
+  "Replies per channel and minute": "Antworten pro Kanal und Minute", "0 = no limit": "0 = unbegrenzt",
+  "Save and restart BBS": "Speichern und BBS neu starten", "Saved — BBS restarts.": "Gespeichert — BBS startet neu.",
+  "Web accounts": "Web-Zugänge",
+  "Accounts for this page only. viewer: read · moderator: + delete posts, adverts · admin: + settings and accounts. The openHop login is always admin.":
+    "Zugänge nur für diese Seite. Leser: lesen · Moderator: + Posts löschen, Adverts · Admin: + Einstellungen und Zugänge. Das openHop-Login ist immer Admin.",
+  "Created": "Angelegt", "New password": "Neues Passwort", "Set": "Setzen", "Create": "Anlegen",
+  "New account": "Neuer Zugang", "Delete account {u}?": "Zugang {u} löschen?",
+  "viewer": "Leser", "moderator": "Moderator", "admin": "Admin",
+  "Change password": "Passwort ändern", "Current password": "Aktuelles Passwort",
+  "Password changed — please log in again.": "Passwort geändert — bitte neu anmelden.",
+  "No web accounts yet.": "Noch keine Web-Zugänge.", "Done.": "Erledigt.",
+  "Adverts & scope": "Adverts & Scope", "Scope": "Scope", "Outgoing scope": "Ausgehender Scope",
+  "Expected incoming scope": "Erwarteter eingehender Scope",
+  "Region(s) DMs and channel commands should arrive with, comma separated; empty = no check. A mismatch only logs a warning — the message is still answered.":
+    "Region(en), mit denen DMs und Kanal-Befehle ankommen sollen, kommagetrennt; leer = keine Prüfung. Passt der Scope nicht, gibt es nur eine Warnung — die Nachricht wird trotzdem beantwortet.",
+  "Incoming scope": "Eingehender Scope", "Expected": "Erwartet", "Time": "Zeit", "Message": "Nachricht",
+  "Problem": "Problem", "No scope warnings.": "Keine Scope-Warnungen.",
+  "General": "Allgemein", "Channels": "Kanäle", "Rooms & messages": "Räume & Nachrichten", "System": "System",
+  "Connection": "Verbindung", "Companion host": "Companion-Host", "Companion port": "Companion-Port",
+  "Keepalive (s)": "Keepalive (s)", "0 = off; openHop drops idle clients after 120 s": "0 = aus; openHop trennt untätige Clients nach 120 s",
+  "(companion name)": "(Name des Companions)", "Empty = keep the companion's name from openHop": "Leer = Name des Companions aus openHop behalten",
+  "Language": "Sprache", "Latitude": "Breitengrad", "Longitude": "Längengrad", "0/0 = no position in adverts": "0/0 = keine Position im Advert",
+  "Comma separated; users can join but not create rooms": "Kommagetrennt; Nutzer können Räume betreten, aber nicht anlegen",
+  "Auto-leave after (min)": "Automatisch verlassen nach (min)", "0 = never": "0 = nie", "!undo window (s)": "!undo-Fenster (s)",
+  "0 = no time limit": "0 = ohne Zeitlimit", "Messages": "Nachrichten", "Max. DM length (bytes)": "Max. DM-Länge (Bytes)",
+  "Pause between DMs (s)": "Pause zwischen DMs (s)", "Inbox reminder (min)": "Posteingangs-Erinnerung (min)", "0 = off": "0 = aus",
+  "Entries in !users": "Einträge bei !users", "Posts per !read": "Posts pro !read", "0 = unlimited": "0 = unbegrenzt",
+  "Commands per user and minute": "Befehle pro Nutzer und Minute", "Commands and plugins": "Befehle und Plugins",
+  "Optional DM commands": "Zusätzliche DM-Befehle", "Default weather location": "Standard-Ort fürs Wetter",
+  "Empty field = Leipzig; !weather <place> always works": "Leer = Leipzig; !weather <Ort> geht immer",
+  "Retention": "Aufbewahrung", "Keep posts (days)": "Posts behalten (Tage)", "0 = forever": "0 = für immer",
+  "Keep signal history (days)": "Signalverlauf behalten (Tage)", "Database": "Datenbank", "Radio": "Funk",
+  "Frequency (MHz)": "Frequenz (MHz)", "Bandwidth (kHz)": "Bandbreite (kHz)", "Spreading factor": "Spreading Factor",
+  "Coding rate": "Coding Rate", "TX power (dBm)": "Sendeleistung (dBm)",
+  "Leave empty! On openHop the companion shares the repeater's radio; values here make the BBS try to change it on every start. Frequency, bandwidth, SF and CR only together.":
+    "Leer lassen! Unter openHop teilt sich der Companion das Funkmodul mit dem Repeater; Werte hier lassen die BBS bei jedem Start versuchen, es umzustellen. Frequenz, Bandbreite, SF und CR nur zusammen.",
+  "Station code": "Stationskürzel", "Used in topic names, e.g. DRS": "Für die Topic-Namen, z. B. DRS", "Add broker": "Broker hinzufügen",
+  "Publishes status and received packet metadata. Empty password field = keep the stored password.":
+    "Veröffentlicht Status und Metadaten empfangener Pakete. Leeres Passwortfeld = gespeichertes Passwort behalten.",
+  "enabled": "aktiv", "unchanged": "unverändert", "verify certificate": "Zertifikat prüfen",
+  "Logging": "Logging", "Log level": "Log-Stufe", "Log file": "Log-Datei", "Empty = only the openHop plugin log": "Leer = nur das openHop-Plugin-Log",
+  "Log files kept": "Aufbewahrte Log-Dateien", "Text overrides": "Textanpassungen",
+  "One per line: English original = your text. Placeholders like {name} must stay.": "Eine pro Zeile: englisches Original = dein Text. Platzhalter wie {name} müssen bleiben.",
+  "openHop and web page": "openHop und Webseite", "openHop URL": "openHop-URL", "Used to check openHop logins": "Für die Prüfung von openHop-Logins",
+  "Web API": "Web-API", "Bind address": "Bind-Adresse", "Port": "Port",
+  "Takes effect after restarting the plugin in openHop.": "Wirkt nach einem Neustart des Plugins in openHop.",
+  "Restart the plugin in openHop for the web settings.": "Für die Web-Einstellungen das Plugin in openHop neu starten.",
 };
 const LANG = (navigator.language || "en").toLowerCase().startsWith("de") ? "de" : "en";
-const t = (s) => (LANG === "de" && DE[s]) || s.replace(/_k$/, "");
+const t = (s, vars) => {
+  let out = (LANG === "de" && DE[s]) || s.replace(/_k$/, "");
+  if (vars) for (const [k, v] of Object.entries(vars)) out = out.replace(`{${k}}`, v);
+  return out;
+};
 
-// Follow openHop's theme choice when it stored one.
 try {
   const pref = localStorage.getItem("theme-preference");
   if (pref === "dark" || pref === "light") document.documentElement.dataset.theme = pref;
@@ -119,6 +226,10 @@ try {
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (_) { return null; } },
+  set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (_) { /* ignore */ } },
+};
 
 function ago(ts) {
   if (!ts) return t("never");
@@ -129,32 +240,37 @@ function ago(ts) {
 }
 const fmtTime = (ts) => ts ? new Date(ts * 1000).toLocaleString() : "—";
 
-let token = null;
+let openhopToken = null;
+let session = null;       // own web login token
+let me = null;            // {user, role, via}
 let apiBase = null;
 let tab = "status";
 let selectedRoom = null;
 let timer = null;
 
-function authHeaders() { return { Authorization: `Bearer ${token}` }; }
+function authHeaders() {
+  if (session) return { "X-BBS-Session": session };
+  if (openhopToken) return { Authorization: `Bearer ${openhopToken}` };
+  return {};
+}
+const can = (role) => me && ROLES.indexOf(me.role) >= ROLES.indexOf(role);
 
 class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 
 async function api(path, opts = {}) {
-  const r = await fetch(apiBase + path, { ...opts, headers: { ...authHeaders(), ...(opts.headers || {}) } });
+  const headers = { ...authHeaders(), ...(opts.body ? { "Content-Type": "application/json" } : {}) };
+  const r = await fetch(apiBase + path, { ...opts, headers, body: opts.body ? JSON.stringify(opts.body) : undefined });
   const body = await r.json().catch(() => ({}));
   if (!r.ok) throw new HttpError(r.status, body.error || `HTTP ${r.status}`);
   return body;
 }
 
-// 1) ?api=<url> override, 2) same origin under /plugins/<id>/api/ (a reverse
-// proxy routes that prefix to the plugin — one port for everything),
+// 1) ?api=<url>, 2) same origin under /plugins/<id>/api/ (reverse proxy),
 // 3) the plugin's own port, read from its openHop settings (default 8091).
 async function sameOriginApi() {
   const base = `${location.origin}/plugins/${PLUGIN_ID}`;
   try {
     const r = await fetch(`${base}/api/status`, { headers: authHeaders() });
-    // Without a proxy openHop answers with this page itself (SPA fallback),
-    // i.e. HTML — only a JSON answer means the plugin API is behind the path.
     if ((r.headers.get("content-type") || "").includes("application/json")) return base;
   } catch (_) { /* not routed */ }
   return null;
@@ -166,21 +282,19 @@ async function discoverApi() {
   const same = await sameOriginApi();
   if (same) return same;
   let port = DEFAULT_PORT;
-  let r = null;
-  try {
-    r = await fetch(`/api/plugins/settings?id=${encodeURIComponent(PLUGIN_ID)}`, { headers: authHeaders() });
-  } catch (_) { /* openHop API not reachable — fall back to the default port */ }
-  // An expired openHop login must say so, not look like an unreachable plugin.
-  if (r && r.status === 401) throw new HttpError(401, "openHop login rejected");
-  try {
-    if (r && r.ok) {
-      const res = await r.json();
-      const d = res.data || res;
-      const cfg = (d.saved && Object.keys(d.saved).length ? d.saved : null) || d.config || d.defaults || {};
-      const p = cfg.openhop && cfg.openhop.web && cfg.openhop.web.port;
-      if (Number.isInteger(p) && p > 0) port = p;
-    }
-  } catch (_) { /* fall back to the default port */ }
+  if (openhopToken) {
+    try {
+      const r = await fetch(`/api/plugins/settings?id=${encodeURIComponent(PLUGIN_ID)}`,
+        { headers: { Authorization: `Bearer ${openhopToken}` } });
+      if (r.ok) {
+        const res = await r.json();
+        const d = res.data || res;
+        const cfg = (d.saved && Object.keys(d.saved).length ? d.saved : null) || d.config || d.defaults || {};
+        const p = cfg.openhop && cfg.openhop.web && cfg.openhop.web.port;
+        if (Number.isInteger(p) && p > 0) port = p;
+      }
+    } catch (_) { /* fall back to the default port */ }
+  }
   return `${location.protocol}//${location.hostname}:${port}`;
 }
 
@@ -188,19 +302,85 @@ function notice(html, err = false) {
   $("#main").innerHTML = `<div class="notice${err ? " err" : ""}">${html}</div>`;
 }
 
+function showLogin(msg) {
+  clearTimeout(timer);
+  me = null;
+  updateChrome();
+  $("#main").innerHTML = `
+    <form class="card login" id="loginForm">
+      <h2>${esc(t("Log in"))}</h2>
+      <p class="hint">${esc(t("Log in with a BBS account — or open this page from openHop while logged in there."))}</p>
+      <div class="form" style="grid-template-columns:1fr">
+        <input type="text" id="lu" autocomplete="username" placeholder="${esc(t("User name"))}" required>
+        <input type="password" id="lp" autocomplete="current-password" placeholder="${esc(t("Password"))}" required>
+      </div>
+      <div class="row" style="margin-top:12px"><button class="btn" type="submit">${esc(t("Log in"))}</button>
+        <a href="/" style="margin-left:auto">${esc(t("Open openHop"))}</a></div>
+      <div class="msg err" id="lmsg">${msg ? esc(msg) : ""}</div>
+    </form>`;
+  $("#loginForm").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    try {
+      const r = await fetch(apiBase + "/api/login", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: $("#lu").value, password: $("#lp").value }),
+      });
+      const b = await r.json().catch(() => ({}));
+      if (!r.ok) { $("#lmsg").textContent = t("Login failed."); return; }
+      session = b.token; store.set(SESSION_KEY, session);
+      await start();
+    } catch (e) { $("#lmsg").textContent = e.message; }
+  });
+}
+
 function showError(e) {
   if (e instanceof HttpError && e.status === 401) {
-    notice(`${esc(t("openHop rejected the login — please log in again."))} <a href="/">${esc(t("Open openHop"))}</a>`, true);
+    if (session) { session = null; store.set(SESSION_KEY, null); }
+    showLogin();
+  } else if (e instanceof HttpError) {
+    notice(esc(e.message), true);
   } else {
     notice(`${esc(t("The BBS plugin API is not reachable at"))} <span class="mono">${esc(apiBase)}</span>.<br>
       <span class="muted">${esc(t("Is the plugin running and the port reachable from this browser?"))} (${esc(e.message)})</span>`, true);
   }
 }
 
+function updateChrome() {
+  document.querySelectorAll("nav button").forEach((b) => {
+    const role = b.dataset.role;
+    b.hidden = !me || (role && !can(role)) || (b.dataset.web !== undefined && me.via !== "web");
+  });
+  $("#who").hidden = !me;
+  if (me) $("#whoName").textContent = `${me.user} · ${t(me.role)}`;
+  $("#logout").hidden = !me || me.via !== "web";
+}
+
 function setPhase(st) {
   $("#dot").className = `dot ${st.phase}`;
   $("#phase").textContent = t(st.phase);
   if (st.name) { $("#title").textContent = st.name; document.title = st.name; }
+  if (st.version) { $("#version").hidden = false; $("#version").textContent = `v${st.version}`; }
+}
+
+function advertButtons() {
+  if (!can("moderator")) return "";
+  return `<div class="card"><h2>${esc(t("Send advert"))}</h2>
+    <div class="row">
+      <button class="btn" data-advert="zero-hop">${esc(t("Advert now"))} (${esc(t("zero-hop"))})</button>
+      <button class="btn sec" data-advert="flood">${esc(t("Advert now"))} (${esc(t("flood"))})</button>
+      <button class="btn sec" data-advert="channels">${esc(t("Channel announcements now"))}</button>
+    </div><div class="msg" id="amsg"></div></div>`;
+}
+
+function wireAdvertButtons() {
+  $("#main").querySelectorAll("button[data-advert]").forEach((b) => b.addEventListener("click", async () => {
+    const m = $("#amsg"); b.disabled = true;
+    try {
+      const r = await api("/api/advert", { method: "POST", body: { kind: b.dataset.advert } });
+      m.className = "msg ok"; m.textContent = r.message || t("Done.");
+    } catch (e) { m.className = "msg err"; m.textContent = e.message; }
+    b.disabled = false;
+  }));
 }
 
 async function renderStatus() {
@@ -213,17 +393,30 @@ async function renderStatus() {
       <div class="card stat"><div class="v">${esc(c.posts ?? "—")}</div><div class="k">${esc(t("Posts_k"))}</div></div>
       <div class="card stat"><div class="v">${esc(c.rooms ?? "—")}</div><div class="k">${esc(t("Rooms_k"))}</div></div>
     </div>
-    <div class="card" style="margin-top:12px">
+    <div class="card">
       <h2>${esc(t("BBS"))}</h2>
       <dl>
         <dt>${esc(t("Name"))}</dt><dd>${esc(st.name)}</dd>
+        <dt>${esc(t("Version"))}</dt><dd class="mono">${esc(st.version || "?")}</dd>
         <dt>${esc(t("Companion"))}</dt><dd class="mono">${esc(st.companion)}</dd>
         <dt>${esc(t("State"))}</dt><dd>${esc(t(st.phase))} · ${esc(t("Since"))} ${esc(fmtTime(st.since))}</dd>
         <dt>${esc(t("Process uptime"))}</dt><dd>${esc(fmtTime(st.started_at))}</dd>
         ${st.phase === "waiting" && st.retry_at ? `<dt>${esc(t("Next attempt"))}</dt><dd>${esc(fmtTime(st.retry_at))}</dd>` : ""}
         ${st.last_error ? `<dt>${esc(t("Last error"))}</dt><dd class="mono">${esc(st.last_error)}</dd>` : ""}
       </dl>
-    </div>`;
+    </div>${scopeCard(st)}${advertButtons()}`;
+  wireAdvertButtons();
+}
+
+function scopeCard(st) {
+  const w = st.scope_warnings || [];
+  const expected = (st.inbound_scope || []).join(", ");
+  if (!expected && !w.length) return "";
+  return `<div class="card"><h2>${esc(t("Incoming scope"))}</h2>
+    <p class="hint">${esc(t("Expected"))}: <span class="mono">${esc(expected || "—")}</span></p>
+    ${w.length ? `<div class="scroll"><table><thead><tr><th>${esc(t("Time"))}</th><th>${esc(t("Message"))}</th><th>${esc(t("Problem"))}</th></tr></thead><tbody>
+      ${w.slice().reverse().map((x) => `<tr><td class="muted">${esc(fmtTime(x.time))}</td><td>${esc(x.what)}</td><td class="mono" style="color:var(--warn)">${esc(x.reason)}</td></tr>`).join("")}
+      </tbody></table></div>` : `<div class="empty">${esc(t("No scope warnings."))}</div>`}</div>`;
 }
 
 async function renderRooms() {
@@ -242,7 +435,7 @@ async function renderRooms() {
     posts = rows.length ? rows.map((p) => `
       <div class="post"><div class="body"><div class="meta">${esc(p.author_name)} · ${esc(ago(p.created_at))}
         <span class="mono">#${esc(p.id)}</span></div><div class="text">${esc(p.text)}</div></div>
-        <button class="del" data-post="${esc(p.id)}">${esc(t("Delete"))}</button></div>`).join("")
+        ${can("moderator") ? `<button class="del" data-post="${esc(p.id)}">${esc(t("Delete"))}</button>` : ""}</div>`).join("")
       : `<div class="empty">${esc(t("No posts."))}</div>`;
     if (room && room.members && room.members.length) {
       members = `<div class="muted" style="margin-bottom:8px">${esc(t("members"))}: ${room.members
@@ -274,19 +467,231 @@ async function renderUsers() {
     : `<div class="empty">${esc(t("No users yet."))}</div>`}</div>`;
 }
 
+function announceRow(c = { name: "", times: [], text: "" }) {
+  return `<div class="announce">
+    <div class="row"><input type="text" class="a-name" placeholder="#dresden" value="${esc(c.name)}" style="max-width:180px">
+      <input type="text" class="a-times" placeholder="${esc(t("e.g. 09:00, 21:00"))}" value="${esc((c.times || []).join(", "))}" style="max-width:200px">
+      <button class="del a-remove" type="button">${esc(t("Remove"))}</button></div>
+    <textarea class="a-text" placeholder="Store and forward messages at @[{name}].">${esc(c.text)}</textarea></div>`;
+}
+
+const STABS = [
+  ["general", "General"], ["adverts", "Adverts & scope"], ["channels", "Channels"],
+  ["rooms", "Rooms & messages"], ["commands", "Commands"],
+];
+const SGROUP = {
+  "Connection": "general", "BBS": "general", "Adverts": "adverts", "Scope": "adverts",
+  "Channel announcements": "channels", "Channel commands": "channels",
+  "Rooms": "rooms", "Messages": "rooms", "Retention": "rooms",
+  "Commands and plugins": "commands", "Text overrides": "commands",
+};
+let settingsTab = store.get("bbs_settings_tab") || "general";
+const section = (title, body, _open = false, hint = "") => `<div class="card stab" data-stab="${SGROUP[title]}">
+  <h2>${esc(t(title))}</h2>${hint ? `<p class="hint">${esc(t(hint))}</p>` : ""}${body}</div>`;
+function showSettingsTab(name) {
+  if (!STABS.some(([k]) => k === name)) name = "general";
+  settingsTab = name; store.set("bbs_settings_tab", name);
+  document.querySelectorAll(".subnav button").forEach((b) => b.classList.toggle("active", b.dataset.stab === name));
+  document.querySelectorAll(".stab").forEach((el) => { el.hidden = el.dataset.stab !== name; });
+}
+const fld = (label, input, hint = "") => `<label>${esc(t(label))}</label><span>${input}${hint ? `<div class="muted" style="font-size:12px;margin-top:4px">${esc(t(hint))}</div>` : ""}</span>`;
+const txt = (id, v, ph = "") => `<input type="text" id="${id}" value="${esc(v ?? "")}" placeholder="${esc(ph)}">`;
+const num = (id, v, attrs = "") => `<input type="number" id="${id}" value="${esc(v ?? "")}" ${attrs}>`;
+const chk = (id, v) => `<input type="checkbox" id="${id}" ${v ? "checked" : ""}>`;
+const sel = (id, opts, v) => `<select id="${id}">${opts.map((o) => `<option value="${esc(o)}" ${o === v ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
+const val = (id) => $(`#${id}`).value;
+const nval = (id) => (val(id).trim() === "" ? null : Number(val(id)));
+
+async function renderSettings() {
+  const { config: c, choices } = await api("/api/settings");
+  const b = c.bbs, a = b.advert, l = b.listen, tcp = c.connection.tcp, r = c.radio;
+  const strings = Object.entries(b.strings || {}).map(([k, v]) => `${k} = ${v}`).join("\n");
+  $("#main").innerHTML = `
+    ${advertButtons()}
+    <div class="subnav">${STABS.map(([k, label]) => `<button type="button" data-stab="${k}">${esc(t(label))}</button>`).join("")}</div>
+    <form id="sform">
+    ${section("Connection", `<div class="form">
+      ${fld("Companion host", txt("c-host", tcp.host))}
+      ${fld("Companion port", num("c-port", tcp.port, 'min="1" max="65535"'))}
+      ${fld("Keepalive (s)", num("c-keep", tcp.keepalive, 'min="0" max="3600"'), "0 = off; openHop drops idle clients after 120 s")}
+    </div>`, true)}
+    ${section("BBS", `<div class="form">
+      ${fld("Name", txt("b-name", b.name, t("(companion name)")), "Empty = keep the companion's name from openHop")}
+      ${fld("Language", sel("b-lang", choices.languages, b.language))}
+      ${fld("Latitude", num("b-lat", b.latitude, 'step="0.00001" min="-90" max="90"'), "0/0 = no position in adverts")}
+      ${fld("Longitude", num("b-lon", b.longitude, 'step="0.00001" min="-180" max="180"'))}
+    </div>`, true)}
+    ${section("Adverts", `<div class="form">
+      ${fld("Advert at startup", chk("a-enabled", a.enabled))}
+      ${fld("Flood adverts", chk("a-flood", a.flood))}
+      ${fld("Daily times (UTC)", txt("a-times", (a.times || []).join(", "), t("e.g. 09:00, 21:00")))}
+      ${fld("Interval (hours)", num("a-int", a.interval_hours || 0, 'min="0" step="0.5"'), "0 = off, at least 1")}
+    </div>`)}
+    ${section("Scope", `<div class="form">
+      ${fld("Outgoing scope", txt("a-scope", a.flood_scope, "de-sn-dd"), "Region the BBS floods into, e.g. de-sn-dd; empty = none. Applies to everything the companion floods.")}
+      ${fld("Expected incoming scope", txt("sc-in", (b.inbound_scope || []).join(", "), "de-sn-dd"), "Region(s) DMs and channel commands should arrive with, comma separated; empty = no check. A mismatch only logs a warning — the message is still answered.")}
+    </div>`)}
+    ${section("Channel announcements", `<div id="announces">${(b.channels || []).map(announceRow).join("")}</div>
+      <button class="btn sec" type="button" id="addAnnounce">${esc(t("Add announcement"))}</button>`, false,
+      "Posted into a #channel at the given UTC times; {name} = BBS name.")}
+    ${section("Channel commands", `<div class="form">
+      ${fld("Listen in channels", txt("l-ch", (l.channels || []).join(", "), t("e.g. #bbs")))}
+      ${fld("Commands", `<div class="checks">${choices.listen_commands.map((x) => `<label><input type="checkbox" class="l-cmd" value="${esc(x)}" ${(l.commands || []).includes(x) ? "checked" : ""}> !${esc(x)}</label>`).join("")}</div>`)}
+      ${fld("Replies per channel and minute", num("l-rate", l.rate_limit, 'min="0" max="60"'), "0 = no limit")}
+    </div>`, false, "The BBS answers these !commands publicly in the listed channels (channels are created on the companion if missing).")}
+    ${section("Rooms", `<div class="form">
+      ${fld("Rooms", txt("r-names", (b.rooms.names || []).join(", ")), "Comma separated; users can join but not create rooms")}
+      ${fld("Auto-leave after (min)", num("r-timeout", b.rooms.timeout, 'min="0"'), "0 = never")}
+      ${fld("!undo window (s)", num("r-undo", b.rooms.undo_window, 'min="0"'), "0 = no time limit")}
+    </div>`)}
+    ${section("Messages", `<div class="form">
+      ${fld("Max. DM length (bytes)", num("m-len", b.messaging.max_len, 'min="40" max="200"'))}
+      ${fld("Pause between DMs (s)", num("m-delay", b.messaging.inter_delay, 'min="0" max="30" step="0.5"'))}
+      ${fld("Inbox reminder (min)", num("m-inbox", b.messaging.inbox_notify_interval, 'min="0"'), "0 = off")}
+      ${fld("Entries in !users", num("m-users", b.messaging.user_list_limit, 'min="1" max="50"'))}
+      ${fld("Posts per !read", num("m-read", b.messaging.read_limit, 'min="0" max="100"'), "0 = unlimited")}
+      ${fld("Commands per user and minute", num("m-rate", b.messaging.rate_limit, 'min="0" max="120"'), "0 = no limit")}
+    </div>`)}
+    ${section("Commands and plugins", `<div class="form">
+      ${fld("Optional DM commands", `<div class="checks">${choices.optional_commands.map((x) => `<label><input type="checkbox" class="f-cmd" value="${esc(x)}" ${(b.features.commands || []).includes(x) ? "checked" : ""}> !${esc(x)}</label>`).join("")}</div>`)}
+      ${fld("Default weather location", txt("f-wloc", ((b.features.plugins || {}).weather || {}).location ?? "", "Leipzig"), "Empty field = Leipzig; !weather <place> always works")}
+    </div>`)}
+    ${section("Retention", `<div class="form">
+      ${fld("Keep posts (days)", num("s-posts", b.storage.post_ttl_days, 'min="0"'), "0 = forever")}
+      ${fld("Keep signal history (days)", num("s-signal", b.storage.signal_ttl_days, 'min="0"'), "0 = forever")}
+      ${fld("Database", `<span class="mono">${esc(b.storage.db_path)}</span>`)}
+    </div>`)}
+    ${section("Text overrides", `<textarea id="t-strings" style="max-width:none;min-height:110px" placeholder="No new messages. = Nix Neues!">${esc(strings)}</textarea>`, false,
+      "One per line: English original = your text. Placeholders like {name} must stay.")}
+    <div class="row"><button class="btn" type="submit">${esc(t("Save and restart BBS"))}</button></div>
+    <div class="msg" id="smsg"></div>
+    </form>`;
+  wireAdvertButtons();
+  document.querySelectorAll(".subnav button").forEach((x) => x.addEventListener("click", () => showSettingsTab(x.dataset.stab)));
+  showSettingsTab(settingsTab);
+  const wireRemove = () => document.querySelectorAll(".a-remove").forEach((x) => { x.onclick = () => x.closest(".announce").remove(); });
+  wireRemove();
+  $("#addAnnounce").addEventListener("click", () => { $("#announces").insertAdjacentHTML("beforeend", announceRow()); wireRemove(); });
+  $("#sform").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const m = $("#smsg");
+    const strings = {};
+    for (const line of val("t-strings").split("\n")) {
+      const i = line.indexOf(" = ");
+      if (i > 0) strings[line.slice(0, i).trim()] = line.slice(i + 3).trim();
+    }
+    const body = {
+      connection: { tcp: { host: val("c-host").trim(), port: nval("c-port"), keepalive: nval("c-keep") ?? 0 } },
+      bbs: {
+        name: val("b-name").trim(), language: val("b-lang"), latitude: nval("b-lat") ?? 0, longitude: nval("b-lon") ?? 0,
+        strings,
+        advert: { enabled: $("#a-enabled").checked, flood: $("#a-flood").checked, times: val("a-times"),
+          interval_hours: nval("a-int") ?? 0, flood_scope: val("a-scope").trim() },
+        channels: [...document.querySelectorAll("#announces .announce")].map((el) => ({
+          name: $(".a-name", el).value.trim(), times: $(".a-times", el).value, text: $(".a-text", el).value,
+        })).filter((x) => x.name),
+        inbound_scope: val("sc-in"),
+        listen: { channels: val("l-ch"), rate_limit: nval("l-rate") ?? 0,
+          commands: [...document.querySelectorAll(".l-cmd:checked")].map((x) => x.value) },
+        rooms: { names: val("r-names"), timeout: nval("r-timeout") ?? 0, undo_window: nval("r-undo") ?? 0 },
+        messaging: { max_len: nval("m-len"), inter_delay: nval("m-delay"), inbox_notify_interval: nval("m-inbox"),
+          user_list_limit: nval("m-users"), read_limit: nval("m-read"), rate_limit: nval("m-rate") },
+        storage: { post_ttl_days: nval("s-posts"), signal_ttl_days: nval("s-signal") },
+        features: { commands: [...document.querySelectorAll(".f-cmd:checked")].map((x) => x.value),
+          plugins: { weather: { location: val("f-wloc").trim() } } },
+      },
+    };
+    try {
+      await api("/api/settings", { method: "POST", body });
+      m.className = "msg ok";
+      m.textContent = t("Saved — BBS restarts.");
+    } catch (e) { m.className = "msg err"; m.textContent = e.message; }
+  });
+}
+
+const roleSelect = (cls, value) => `<select class="${cls}">${ROLES.map((r) =>
+  `<option value="${r}" ${r === value ? "selected" : ""}>${esc(t(r))}</option>`).join("")}</select>`;
+
+async function renderAccess() {
+  const { users } = await api("/api/webusers");
+  $("#main").innerHTML = `
+    <div class="card scroll"><h2>${esc(t("Web accounts"))}</h2>
+      <p class="hint">${esc(t("Accounts for this page only. viewer: read · moderator: + delete posts, adverts · admin: + settings and accounts. The openHop login is always admin."))}</p>
+      ${users.length ? `<table><thead><tr><th>${esc(t("User name"))}</th><th>${esc(t("Role"))}</th>
+        <th class="wide">${esc(t("Created"))}</th><th>${esc(t("New password"))}</th><th></th></tr></thead><tbody>
+        ${users.map((u) => `<tr data-u="${esc(u.username)}"><td>${esc(u.username)}</td><td>${roleSelect("u-role", u.role)}</td>
+          <td class="wide muted">${esc(fmtTime(u.created))}</td>
+          <td><span class="row"><input type="password" class="u-pw" autocomplete="new-password" style="max-width:160px">
+            <button class="btn sec u-setpw" type="button">${esc(t("Set"))}</button></span></td>
+          <td><button class="del u-del" type="button">${esc(t("Delete"))}</button></td></tr>`).join("")}
+        </tbody></table>` : `<div class="empty">${esc(t("No web accounts yet."))}</div>`}
+      <div class="msg" id="umsg"></div></div>
+    <form class="card" id="newUser"><h2>${esc(t("New account"))}</h2>
+      <div class="form">
+        <label>${esc(t("User name"))}</label><input type="text" id="nu-name" autocomplete="off" required>
+        <label>${esc(t("Password"))}</label><input type="password" id="nu-pw" autocomplete="new-password" required>
+        <label>${esc(t("Role"))}</label><span>${roleSelect("", "viewer").replace("<select", '<select id="nu-role"')}</span>
+      </div>
+      <div class="row" style="margin-top:12px"><button class="btn" type="submit">${esc(t("Create"))}</button></div>
+      <div class="msg" id="nmsg"></div></form>`;
+  const umsg = (ok, text) => { const m = $("#umsg"); m.className = `msg ${ok ? "ok" : "err"}`; m.textContent = text; };
+  $("#main").querySelectorAll("tr[data-u]").forEach((tr) => {
+    const u = encodeURIComponent(tr.dataset.u);
+    $(".u-role", tr).addEventListener("change", async (ev) => {
+      try { await api(`/api/webusers/${u}/role`, { method: "POST", body: { role: ev.target.value } }); umsg(true, t("Done.")); }
+      catch (e) { umsg(false, e.message); }
+    });
+    $(".u-setpw", tr).addEventListener("click", async () => {
+      try { await api(`/api/webusers/${u}/password`, { method: "POST", body: { password: $(".u-pw", tr).value } }); umsg(true, t("Done.")); $(".u-pw", tr).value = ""; }
+      catch (e) { umsg(false, e.message); }
+    });
+    $(".u-del", tr).addEventListener("click", async () => {
+      if (!confirm(t("Delete account {u}?", { u: tr.dataset.u }))) return;
+      try { await api(`/api/webusers/${u}/delete`, { method: "POST" }); renderAccess(); }
+      catch (e) { umsg(false, e.message); }
+    });
+  });
+  $("#newUser").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    try {
+      await api("/api/webusers", { method: "POST", body: { username: $("#nu-name").value.trim(), password: $("#nu-pw").value, role: $("#nu-role").value } });
+      renderAccess();
+    } catch (e) { const m = $("#nmsg"); m.className = "msg err"; m.textContent = e.message; }
+  });
+}
+
+async function renderAccount() {
+  $("#main").innerHTML = `<form class="card login" id="pwForm" style="margin-top:0"><h2>${esc(t("Change password"))}</h2>
+    <div class="form" style="grid-template-columns:1fr">
+      <input type="password" id="pw-old" autocomplete="current-password" placeholder="${esc(t("Current password"))}" required>
+      <input type="password" id="pw-new" autocomplete="new-password" placeholder="${esc(t("New password"))}" required></div>
+    <div class="row" style="margin-top:12px"><button class="btn" type="submit">${esc(t("Change password"))}</button></div>
+    <div class="msg" id="pmsg"></div></form>`;
+  $("#pwForm").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    try {
+      await api("/api/me/password", { method: "POST", body: { old: $("#pw-old").value, new: $("#pw-new").value } });
+      session = null; store.set(SESSION_KEY, null);
+      showLogin(t("Password changed — please log in again."));
+    } catch (e) { const m = $("#pmsg"); m.className = "msg err"; m.textContent = e.message; }
+  });
+}
+
+const RENDER = { status: renderStatus, rooms: renderRooms, users: renderUsers,
+  settings: renderSettings, access: renderAccess, account: renderAccount };
+
 async function refresh() {
   clearTimeout(timer);
   try {
-    if (tab === "status") await renderStatus();
-    else {
-      if (tab === "rooms") await renderRooms(); else await renderUsers();
-      api("/api/status").then(setPhase).catch(() => {});
-    }
+    await RENDER[tab]();
+    if (tab !== "status") api("/api/status").then(setPhase).catch(() => {});
   } catch (e) {
     showError(e);
+    return;
   }
-  // Rooms are not auto-refreshed: a re-render would steal focus mid-moderation.
-  if (tab !== "rooms") timer = setTimeout(refresh, 10000);
+  // Only the read-only pages refresh themselves: forms must not be reset
+  // while someone types, and room moderation should not jump around.
+  if (tab === "status" || tab === "users") timer = setTimeout(refresh, 10000);
 }
 
 document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => {
@@ -294,21 +699,38 @@ document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click
   tab = b.dataset.tab;
   refresh();
 }));
+$("#logout").addEventListener("click", async () => {
+  try { await api("/api/logout", { method: "POST" }); } catch (_) { /* ignore */ }
+  session = null; store.set(SESSION_KEY, null);
+  showLogin();
+});
 document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(el.dataset.i18n); });
 
-(async () => {
-  try { token = localStorage.getItem(TOKEN_KEY); } catch (_) { token = null; }
-  if (!token) {
-    notice(`${esc(t("Please log in to openHop first."))} <a href="/">${esc(t("Open openHop"))}</a>`, true);
-    return;
-  }
+async function start() {
   try {
-    apiBase = await discoverApi();
+    me = await api("/api/me");
   } catch (e) {
+    if (e instanceof HttpError && e.status === 401) {
+      if (session) { session = null; store.set(SESSION_KEY, null); }
+      if (openhopToken && !session) { openhopToken = null; }
+      showLogin();
+      return;
+    }
     showError(e);
     return;
   }
+  updateChrome();
+  tab = "status";
+  document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("active", x.dataset.tab === tab));
   refresh();
+}
+
+(async () => {
+  session = store.get(SESSION_KEY);
+  openhopToken = store.get(TOKEN_KEY);
+  try { apiBase = await discoverApi(); } catch (e) { showError(e); return; }
+  if (!session && !openhopToken) { showLogin(); return; }
+  start();
 })();
 </script>
 </body>

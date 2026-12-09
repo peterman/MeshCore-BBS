@@ -11,6 +11,7 @@ connection:
   tcp:
     host: 127.0.0.1
     port: 5000
+    keepalive: 0               # seconds between keepalive queries (0 = off); e.g. 60 for openHop companions
   serial:
     port: /dev/ttyUSB0        # in Docker: the device mapped via `devices:`
     baudrate: 115200
@@ -43,6 +44,7 @@ bbs:
     flood: false               # false = zero-hop advert
     times: []                  # daily UTC adverts — QUOTE times: ['09:00', '21:00']
     flood_scope: ''
+    interval_hours: 0          # 0 = off; else an advert every N hours (min. 1), on top of times
 
   channels: []                 # per-channel adverts; each entry has its own text and schedule.
     # Each list item adverts its own {name}-substituted text into one public
@@ -53,6 +55,16 @@ bbs:
     # - name: ping
     #   times: ['12:00']
     #   text: !ping, !solar and !weather at @[{name}].
+
+  listen:                      # answer selected !commands publicly in channels
+    channels: []               # e.g. ['#bbs'] — created on the device if missing; empty = off
+    commands:                  # allowed: help, ping, weather, solar, stats
+      - help
+      - ping
+    rate_limit: 4              # replies per channel per minute (0 = no limit)
+
+  inbound_scope: []           # expected region(s) of incoming DMs/channel commands, e.g. ['de-sn-dd'];
+                               # a mismatch is only logged as a warning; empty = no check
 
   rooms:
     names:

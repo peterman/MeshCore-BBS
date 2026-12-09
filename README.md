@@ -115,6 +115,7 @@ bbs:
       - '09:00'
       - '21:00'
     flood_scope: ""         # restrict flood routing to a scope, e.g. "de-sn" (empty = no restriction)
+    interval_hours: 0       # 0 = off; else an advert every N hours (min. 1), on top of times
 
   channels:                 # per-channel adverts (empty list = disabled)
     - name: '#leipzig'      # channel to post into
@@ -314,15 +315,40 @@ uv build --wheel          # or: python -m build --wheel
 3. Enable the plugin. Logs appear on the Plugins page.
 
 **Web page.** The Plugins page gets an **Open UI** button for the BBS
-(`/plugins/meshcore-bbs/`): status of the companion connection, user/post/room
-counts, rooms with their posts (posts can be deleted — soft delete, like
-`admin.py delete-post`), and the user list. Private messages are never shown.
-openHop only serves the static page (it cannot forward requests to plugins);
-its data comes from a small API inside the plugin process
-(`openhop.web.port`, default **8091**). There is no separate password: the
-page passes on your openHop login and the plugin accepts a request only if
-openHop's `/auth/verify` accepts that login (`openhop.url`, default
-`http://127.0.0.1:8000`). Set `openhop.web.enabled: false` to turn the API off.
+(`/plugins/meshcore-bbs/`):
+
+- **Status** — plugin version, companion connection, user/post/room counts,
+  buttons to send an advert now (zero-hop / flood) or the channel
+  announcements.
+- **Rooms** and **Users** — rooms with their posts (posts can be deleted —
+  soft delete, like `admin.py delete-post`) and the mesh users. Private
+  messages are never shown.
+- **Settings** — every setting of the BBS, shown with its effective value
+  (defaults included): companion connection and keepalive, name, language
+  and position, adverts (at startup, flood, daily UTC times, interval in
+  hours, flood scope), channel announcements (`bbs.channels`), channel
+  commands (`bbs.listen`), rooms, messaging limits, optional DM commands and
+  the weather default location, retention, radio, MQTT brokers, logging,
+  text overrides (`bbs.strings`) and the plugin's own web/openHop settings.
+  Saving checks every value, writes `config.json` and restarts the BBS right
+  away (web/openHop settings need a plugin restart). The database path is
+  shown but not editable; MQTT passwords are never sent to the page — an
+  empty password field keeps the stored one. Leave the radio fields empty
+  on openHop: the companion shares the repeater's radio.
+- **Access** — web accounts for this page with the roles *viewer* (read),
+  *moderator* (+ delete posts, send adverts) and *admin* (+ settings and
+  accounts). They only grant access to this page, unlike openHop API
+  tokens, which are administrator-equivalent for the whole repeater.
+
+Logging in: either open the page from openHop while logged in there (always
+*admin*, checked via openHop's `/auth/verify`, `openhop.url` default
+`http://127.0.0.1:8000`), or log in with a web account. The first web
+accounts are created by an openHop admin on the Access page. Accounts live in
+`webusers.json` in the plugin data directory (scrypt hashes, mode 0600);
+sessions last 12 h and end on a plugin restart. openHop only serves the static
+page (it cannot forward requests to plugins); its data comes from a small API
+inside the plugin process (`openhop.web.port`, default **8091**). Set
+`openhop.web.enabled: false` to turn the API off.
 
 The page looks for the API in this order:
 
@@ -349,6 +375,9 @@ repeater.example.org {
 Without a proxy, port 8091 must be reachable from the browser; an HTTPS
 openHop page cannot call the plain-HTTP port (mixed content), so use the
 proxy route there.
+
+After installing a new version over a running plugin, restart the plugin
+on the Plugins page — the manager keeps the old process running until then.
 
 Relative paths (`bbs.storage.db_path`, `bbs.logging.file`) are anchored at
 the plugin data directory, so the database survives plugin updates. If the
@@ -599,6 +628,44 @@ the BBS creates it automatically in the first free slot — for `#`-prefixed nam
 the channel key is derived from `sha256(name)`, which is the same convention
 MeshCore uses for public channels. Leave `channels` empty (`channels: []`), or
 omit a channel's `times`, to disable adverts.
+
+### Channel commands
+
+With `bbs.listen` the BBS also answers a few `!commands` posted in public
+channels — publicly, in the same channel:
+
+```yaml
+bbs:
+  listen:
+    channels: ['#bbs']        # created on the device if missing; empty = off
+    commands: [help, ping]    # allowed: help, ping, weather, solar, stats
+    rate_limit: 4             # replies per channel per minute (0 = no limit)
+```
+
+Channel messages carry only the sender's display name, no public key, so
+only commands that need no user identity are available there; everything
+else stays DM-only. Replies mention the sender (`@[Alice] pong — SNR 6.5 dB,
+2 hops`) and cost shared airtime, so replies over the rate limit, unknown
+and disabled commands are dropped silently.
+
+### Incoming scope check
+
+MeshCore floods can be *scoped* to a region (`bbs.advert.flood_scope` sets
+the BBS's own outgoing scope). With `bbs.inbound_scope` the BBS checks the
+scope of what reaches it:
+
+```yaml
+bbs:
+  inbound_scope: ['de-sn-dd']   # expected region(s); empty = no check
+```
+
+For every DM and every answered channel command the BBS recomputes the
+packet's transport code for the expected regions (same algorithm as the
+firmware and openHop). An unscoped flood, or a code that matches none of
+them, is logged — `Scope warning: DM from 'Alice' — unscoped flood
+(handled anyway).` — and listed on the plugin's status page. The message
+is still answered; nothing is dropped. Direct-routed messages carry no
+scope and are not checked.
 
 ### Weather
 

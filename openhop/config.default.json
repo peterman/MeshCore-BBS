@@ -1,7 +1,7 @@
 {
   "connection": {
     "type": "tcp",
-    "tcp": {"host": "127.0.0.1", "port": 5000}
+    "tcp": {"host": "127.0.0.1", "port": 5000, "keepalive": 60}
   },
   "bbs": {
     "name": "",

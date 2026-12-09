@@ -66,7 +66,10 @@ not the app's native Room Server UI.
   so the example can never drift again (comments are free, values are not).
   NOTE: `field(default_factory=...)` fields have no class attribute, so the
   loader must inline their default.
-- `app/bbs/device.py` — standalone async helpers for device setup: `apply_device_name`,
+- `app/bbs/device.py` — standalone async helpers for device setup: `apply_device_name`
+  (returns the effective name; empty `bbs.name` keeps the device's own name from
+  `self_info` and skips `set_name` — start() writes it back into `cfg.bbs.name`,
+  exposed as `MeshCoreBBS.name`),
   `apply_device_loc`, `apply_radio_config`, `apply_flood_scope`, `query_device_info`.
   Depend only on `MeshCore` + config values — no store, router, or MQTT dependency,
   so independently testable. Called from `bbs.py` during `start()`.

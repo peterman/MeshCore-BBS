@@ -185,3 +185,11 @@ class TestProxyPrefix:
         posts = await (await client.get("/plugins/meshcore-bbs/api/rooms/lobby/posts", headers=_GOOD)).json()
         resp = await client.post(f"/plugins/meshcore-bbs/api/posts/{posts[0]['id']}/delete", headers=_GOOD)
         assert (await resp.json()) == {"deleted": True}
+
+
+class TestEffectiveName:
+    async def test_status_reports_the_connected_name(self, env):
+        client, _, state, _ = env
+        state.name = "FTL M1-BBS"
+        body = await (await client.get("/api/status", headers=_GOOD)).json()
+        assert body["name"] == "FTL M1-BBS"

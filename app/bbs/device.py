@@ -15,12 +15,21 @@ from bbs.config import RadioConfig
 _LOGGER = logging.getLogger(__name__)
 
 
-async def apply_device_name(mc: MeshCore, name: str) -> None:
+async def apply_device_name(mc: MeshCore, name: str) -> str:
+    """Set the device name and return the name the BBS goes by.
+
+    An empty `name` keeps the device's own name (e.g. a companion whose name
+    is managed by the repeater it runs on) and returns that instead."""
+    if not name:
+        current = str((mc.self_info or {}).get("name") or "")
+        _LOGGER.info(f"bbs.name is empty — keeping the device name '{current}'.")
+        return current
     result = await mc.commands.set_name(name)
     if result.type == EventType.ERROR:
         _LOGGER.warning(f"Could not set BBS name to '{name}': {result.payload}")
     else:
         _LOGGER.info(f"BBS name set to '{name}'.")
+    return name
 
 
 async def apply_device_loc(mc: MeshCore, lat: float, lon: float) -> None:

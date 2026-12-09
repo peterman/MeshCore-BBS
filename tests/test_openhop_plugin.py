@@ -43,6 +43,11 @@ class TestPackagingConsistency:
     def test_default_config_web_section_matches_launcher_defaults(self):
         assert _DEFAULTS["openhop"] == launcher.PLUGIN_DEFAULTS["openhop"]
 
+    def test_plugin_keeps_the_companion_name_by_default(self):
+        # openHop manages the companion's name; the plugin must not rename it.
+        assert _DEFAULTS["bbs"]["name"] == ""
+        assert launcher.PLUGIN_DEFAULTS["bbs"]["name"] == ""
+
     def test_dependencies_match_requirements_txt(self):
         reqs = [
             line.strip()
@@ -132,6 +137,8 @@ class _FakeBBS:
 
     script: list[str] = []
     starts = 0
+
+    name = "Fake BBS"
 
     def __init__(self, cfg) -> None:
         pass

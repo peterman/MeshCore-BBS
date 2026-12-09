@@ -4,7 +4,7 @@
     "tcp": {"host": "127.0.0.1", "port": 5000}
   },
   "bbs": {
-    "name": "MeshCore BBS",
+    "name": "",
     "language": "en",
     "advert": {"enabled": false},
     "storage": {"db_path": "bbs.db"},

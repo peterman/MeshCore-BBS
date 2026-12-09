@@ -156,10 +156,18 @@ class MeshCoreBBS:
             raise RuntimeError("Command router not initialized — call start() first.")
         return self._router
 
+    @property
+    def name(self) -> str:
+        """The name the BBS goes by — the device's own name once start() has
+        connected with an empty bbs.name."""
+        return self._cfg.bbs.name
+
     async def start(self) -> None:
         self._mc = await create_connection(self._cfg)
 
-        await apply_device_name(self._mc, self._cfg.bbs.name)
+        # Empty bbs.name = keep the device's name; everything below (adverts,
+        # MQTT origin, {name} placeholders) then uses the device's name.
+        self._cfg.bbs.name = await apply_device_name(self._mc, self._cfg.bbs.name)
         await apply_device_loc(self._mc, self._cfg.bbs.latitude, self._cfg.bbs.longitude)
         await apply_radio_config(self._mc, self._cfg.radio)
         await apply_flood_scope(self._mc, self._cfg.bbs.advert.flood_scope)

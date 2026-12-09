@@ -27,6 +27,8 @@ EFFECTIVE_FILE = "bbs-effective.yaml"  # generated on every start, never edited
 PLUGIN_DEFAULTS: dict[str, Any] = {
     "connection": {"type": "tcp", "tcp": {"host": "127.0.0.1", "port": 5000}},
     "bbs": {
+        # '' = keep the companion's own name, which openHop manages.
+        "name": "",
         "storage": {"db_path": "bbs.db"},
         "logging": {"file": ""},
     },
@@ -122,7 +124,7 @@ def _setup_logging(level: str, log_file: str) -> None:
         root.addHandler(file_handler)
 
 
-async def _watch_running(state: RunState, heartbeat: Path, since: float) -> None:
+async def _watch_running(state: RunState, bbs: Any, heartbeat: Path, since: float) -> None:
     """Flip the state to `running` once the BBS is connected.
 
     MeshCoreBBS has no "connected" hook; it touches its heartbeat file
@@ -132,6 +134,7 @@ async def _watch_running(state: RunState, heartbeat: Path, since: float) -> None
         await asyncio.sleep(1)
         try:
             if heartbeat.stat().st_mtime >= since - 1:
+                state.name = bbs.name
                 state.set("running")
                 return
         except OSError:
@@ -153,7 +156,7 @@ async def serve(config_path: Path, stopping: asyncio.Event, state: RunState | No
         bbs = MeshCoreBBS(cfg)
         error = ""
         heartbeat = Path(cfg.bbs.storage.db_path).parent / "heartbeat"
-        watcher = asyncio.create_task(_watch_running(state, heartbeat, time.time()))
+        watcher = asyncio.create_task(_watch_running(state, bbs, heartbeat, time.time()))
         try:
             await bbs.start()
         except asyncio.CancelledError:

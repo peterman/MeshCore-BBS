@@ -58,6 +58,7 @@ class RunState:
     last_error: str = ""
     retry_at: float | None = None
     started_at: float = field(default_factory=time.time)
+    name: str = ""                   # effective BBS name once connected
 
     def set(self, phase: str, error: str = "", retry_at: float | None = None) -> None:
         self.phase, self.since, self.retry_at = phase, time.time(), retry_at
@@ -160,6 +161,9 @@ def build_app(
         return web.json_response(
             {
                 **info,
+                # With an empty bbs.name the BBS takes the companion's name,
+                # which is only known after connecting.
+                "name": state.name or info.get("name") or "",
                 "phase": state.phase,
                 "since": state.since,
                 "last_error": state.last_error,

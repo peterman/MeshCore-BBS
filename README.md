@@ -102,7 +102,7 @@ radio:
 
 # BBS behaviour
 bbs:
-  name: "📬 BBS"            # name shown to other mesh nodes
+  name: "📬 BBS"            # name shown to other mesh nodes ('' = keep the device's name)
   latitude: 0.0             # GPS latitude for advert location (0.0 = disabled)
   longitude: 0.0            # GPS longitude for advert location (0.0 = disabled)
   language: en              # language of user-facing replies: en or de
@@ -306,9 +306,11 @@ uv build --wheel          # or: python -m build --wheel
    `tcp_port` the BBS may use exclusively — a companion accepts one client
    at a time.
 2. Install the wheel, open the plugin's **Settings** and set
-   `connection.tcp.host`/`port` (default `127.0.0.1:5000`), `bbs.name`, etc.
+   `connection.tcp.host`/`port` (default `127.0.0.1:5000`) etc.
    The settings file is `config.json` with the same keys as `config.yaml`;
-   missing keys use the normal defaults.
+   missing keys use the normal defaults. `bbs.name` is empty by default: the
+   BBS then goes by the companion's name as configured in openHop instead of
+   renaming it.
 3. Enable the plugin. Logs appear on the Plugins page.
 
 **Web page.** The Plugins page gets an **Open UI** button for the BBS

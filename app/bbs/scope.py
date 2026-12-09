@@ -40,6 +40,11 @@ def transport_code(key: bytes, payload_type: int, payload: bytes) -> int:
     return code
 
 
+def payload_bytes(raw: object) -> bytes:
+    """pkt_payload / transport_code as bytes (the library gives bytes or hex)."""
+    return _payload_bytes(raw) or b""
+
+
 def _payload_bytes(raw: object) -> bytes | None:
     if isinstance(raw, (bytes, bytearray)):
         return bytes(raw)

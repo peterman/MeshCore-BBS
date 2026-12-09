@@ -508,6 +508,9 @@ Send any of these as a direct message to the BBS node:
 | `!weather [location]` | Current weather (wttr.in, open-meteo fallback) — if enabled via `features.commands`                |
 | `!ping` | Signal quality of your last message (SNR, RSSI, hops, path) plus a 24h average — if enabled via `additional_commands` |
 | `!solar` | Solar indices (SFI, SSN, A, K) and HF band conditions — if enabled via `features.commands` |
+| `!info` | BBS name, version, uptime, user/post counts and rooms — if enabled via `features.commands` |
+| `!test [text]` | Echoes the text with SNR, RSSI and hop count of your message (range tests) — if enabled via `features.commands` |
+| `!time` | Current date and time in `features.plugins.time.timezone` (default: system zone) plus UTC — plugin, if enabled via `features.commands` |
 
 `!help` deliberately fits into a single DM (command names only) as an
 airtime guard — descriptions and the optional commands cost airtime only
@@ -638,7 +641,7 @@ channels — publicly, in the same channel:
 bbs:
   listen:
     channels: ['#bbs']        # created on the device if missing; empty = off
-    commands: [help, ping]    # allowed: help, ping, weather, solar, stats
+    commands: [help, ping]    # allowed: help, ping, test, info, time, weather, solar, stats
     rate_limit: 4             # replies per channel per minute (0 = no limit)
 ```
 

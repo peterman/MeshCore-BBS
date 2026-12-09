@@ -58,7 +58,7 @@ bbs:
 
   listen:                      # answer selected !commands publicly in channels
     channels: []               # e.g. ['#bbs'] — created on the device if missing; empty = off
-    commands:                  # allowed: help, ping, weather, solar, stats
+    commands:                  # allowed: help, ping, test, info, time, weather, solar, stats
       - help
       - ping
     rate_limit: 4              # replies per channel per minute (0 = no limit)

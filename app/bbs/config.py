@@ -150,7 +150,7 @@ class FeaturesConfig:
 
 # Commands the BBS may answer publicly in a channel. Everything else needs
 # a user identity (pubkey), which channel messages do not carry.
-CHANNEL_COMMANDS = ("help", "ping", "weather", "solar", "stats")
+CHANNEL_COMMANDS = ("help", "ping", "test", "info", "time", "weather", "solar", "stats")
 
 
 @dataclass

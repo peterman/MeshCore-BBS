@@ -3,6 +3,7 @@
 import asyncio
 import datetime
 import functools
+import hashlib
 import logging
 import time
 from collections import deque
@@ -28,10 +29,20 @@ _LOGGER = logging.getLogger(__name__)
 _HEARTBEAT_INTERVAL = 30.0  # seconds between heartbeat-file touches
 
 _RX_LOG_MAX_AGE = 5.0       # seconds an RX-log entry stays attributable to a DM
-_RX_LOG_BUFFER = 8          # recent packets to keep for matching
+# Recent packets to keep for matching. On a repeater (e.g. an openHop
+# companion) EVERY packet heard is pushed, so this must cover a busy 5 s.
+_RX_LOG_BUFFER = 64
 _PAYLOAD_TYPE_TXT_MSG = 2   # MeshCore PAYLOAD_TYPE_TXT_MSG (adverts are 4)
 _PAYLOAD_TYPE_GRP_TXT = 5   # channel (group) text message
 _SCOPE_WARNINGS_KEPT = 20
+
+
+def _hash_byte(pubkey_hex: str) -> bytes:
+    """First byte of a hex public key — the 1-byte node hash in packets."""
+    try:
+        return bytes.fromhex(pubkey_hex[:2]) if len(pubkey_hex) >= 2 else b""
+    except ValueError:
+        return b""
 
 
 def _parse_rx_log_data(rx: dict) -> dict:
@@ -85,6 +96,7 @@ class MeshCoreBBS:
         # bbs.listen: channel slot → channel name, and the command handler.
         self._channel_cmds: ChannelCommands | None = None
         self._listen_idx: dict[int, str] = {}
+        self._listen_hash: dict[int, bytes] = {}   # channel slot → channel hash byte
         self._scope_warnings: deque[dict] = deque(maxlen=_SCOPE_WARNINGS_KEPT)
         # Reference to the task running start()'s main loop, so
         # _on_disconnected() can trigger an orderly shutdown (-> the finally
@@ -208,6 +220,8 @@ class MeshCoreBBS:
             messages=self._messages,
             additional_commands=self._cfg.bbs.features.commands,
             plugins=plugins,
+            bbs_name=lambda: self._cfg.bbs.name,
+            rooms=self._cfg.bbs.rooms.names,
         )
         self._setup_channel_commands(plugins)
 
@@ -399,27 +413,37 @@ class MeshCoreBBS:
         if self._mqtt:
             await self._mqtt.publish_packet(payload)
 
-    def _claim_rx_log_for_dm(self) -> dict | None:
-        return self._claim_rx_log(_PAYLOAD_TYPE_TXT_MSG)
+    def _claim_rx_log_for_dm(self, sender_pubkey: str = "") -> dict | None:
+        """RX-log entry of the DM being handled: a TXT_MSG whose payload
+        starts with OUR hash and the SENDER's hash (first byte of each public
+        key). Without those keys (tests, no self_info) only the type is used."""
+        mc = getattr(self, "_mc", None)
+        own = _hash_byte((mc.self_info or {}).get("public_key", "") if mc else "")
+        src = _hash_byte(sender_pubkey)
+        prefix = own + src if own and src else None
+        return self._claim_rx_log(_PAYLOAD_TYPE_TXT_MSG, prefix)
 
-    def _claim_rx_log(self, payload_type: int) -> dict | None:
-        """Return and remove the RX-log entry most likely belonging to the
-        DM being handled right now.
+    def _claim_rx_log(self, payload_type: int, prefix: bytes | None = None) -> dict | None:
+        """Return and remove the RX-log entry belonging to the message being
+        handled right now.
 
-        Candidates must be fresh (≤ _RX_LOG_MAX_AGE) and of type TXT_MSG —
-        adverts and other traffic heard in between are skipped. Among the
-        candidates the OLDEST wins (FIFO): events arrive in order, so for
-        two back-to-back DMs the first message pairs with the first packet.
-        Returns None instead of guessing when nothing matches; residual
-        ambiguity (a third-party DM overheard in the same window) cannot be
-        resolved without a correlation ID from the firmware."""
+        Candidates must be fresh (≤ _RX_LOG_MAX_AGE), of `payload_type` and —
+        when `prefix` is given — carry a payload starting with it (DM:
+        destination + source hash; channel: channel hash). That matters on a
+        repeater companion (openHop), which pushes EVERY packet it hears:
+        type alone would pick up other people's messages. Among the
+        candidates the OLDEST wins (FIFO) — later ones are flood copies of
+        the same message via other paths. Returns None instead of guessing."""
         now = time.monotonic()
         for i, (ts, payload) in enumerate(self._rx_log_recent):
             if now - ts > _RX_LOG_MAX_AGE:
                 continue
-            if payload.get("payload_type") == payload_type:
-                del self._rx_log_recent[i]
-                return payload
+            if payload.get("payload_type") != payload_type:
+                continue
+            if prefix is not None and not scope.payload_bytes(payload.get("pkt_payload")).startswith(prefix):
+                continue
+            del self._rx_log_recent[i]
+            return payload
         return None
 
     async def _evict_inactive_members(self) -> None:
@@ -589,6 +613,7 @@ class MeshCoreBBS:
             lambda: self._cfg.bbs.name,
             max_len=self._cfg.bbs.messaging.max_len,
             rate_limit=listen.rate_limit,
+            rooms=self._cfg.bbs.rooms.names,
         )
 
     async def _resolve_listen_channels(self) -> None:
@@ -597,23 +622,46 @@ class MeshCoreBBS:
             return
         for name in self._cfg.bbs.listen.channels:
             try:
-                self._listen_idx[await self._resolve_channel(name)] = name
+                idx = await self._resolve_channel(name)
             except (RuntimeError, OSError) as exc:
                 _LOGGER.warning(f"Channel '{name}' for channel commands unavailable: {exc}")
+                continue
+            self._listen_idx[idx] = name
+            chash = await self._channel_hash(idx, name)
+            if chash:
+                self._listen_hash[idx] = chash
         if self._listen_idx:
             _LOGGER.info(
                 f"Channel commands active in {', '.join(self._listen_idx.values())}: "
                 f"{', '.join('!' + c for c in self._channel_cmds.commands)}."
             )
 
+    async def _channel_hash(self, idx: int, name: str) -> bytes:
+        """First byte of SHA-256 over the channel secret (identifies the
+        channel in raw packets). Secret from the device; for #channels it
+        can also be derived from the name (meshcore's auto key)."""
+        secret: bytes | None = None
+        try:
+            result = await self._require_mc().commands.get_channel(idx)
+            raw = (result.payload or {}).get("channel_secret") if result.type != EventType.ERROR else None
+            secret = scope.payload_bytes(raw) or None
+        except (RuntimeError, OSError, AttributeError):
+            secret = None
+        if secret is None and name.startswith("#"):
+            secret = hashlib.sha256(name.encode()).digest()[:16]
+        return hashlib.sha256(secret).digest()[:1] if secret else b""
+
     async def _on_channel_msg_recv(self, event) -> None:
         payload = event.payload or {}
         idx = payload.get("channel_idx")
-        channel = self._listen_idx.get(idx) if isinstance(idx, int) else None
+        if not isinstance(idx, int):
+            return
+        channel = self._listen_idx.get(idx)
         if channel is None or self._channel_cmds is None:
             return
         signal = {"snr": payload.get("SNR"), "hops": payload.get("path_len")}
-        rx = self._claim_rx_log(_PAYLOAD_TYPE_GRP_TXT)
+        chash = self._listen_hash.get(idx)
+        rx = self._claim_rx_log(_PAYLOAD_TYPE_GRP_TXT, chash) if chash else None
         replies = await self._channel_cmds.handle(channel, str(payload.get("text", "")), signal)
         if replies and rx:
             self._check_scope(rx, f"channel command in {channel} ({payload.get('text', '')!r})")
@@ -675,7 +723,7 @@ class MeshCoreBBS:
         # and, only if all of them went out, run the result's on_delivered
         # commit — so a failed radio send doesn't advance the seen/delivered
         # state and silently drop messages the user never received.
-        rx = self._claim_rx_log_for_dm()
+        rx = self._claim_rx_log_for_dm(contact.get("public_key", ""))
         signal_info = _parse_rx_log_data(rx) if rx else None
         if rx:
             self._check_scope(rx, f"DM from '{sender_name}'")

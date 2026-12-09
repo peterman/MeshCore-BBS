@@ -28,6 +28,7 @@ import tempfile
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import yaml
 
@@ -308,9 +309,19 @@ def _v_bbs(b: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
         if bad:
             raise ValueError(f"unknown optional commands: {', '.join(bad)}")
         plugins = copy.deepcopy(_dict(_dict(current.get("features")).get("plugins")))
-        weather = ((f.get("plugins") or {}).get("weather") or {})
+        given = _dict(f.get("plugins"))
+        weather = _dict(given.get("weather"))
         if "location" in weather:
             plugins.setdefault("weather", {})["location"] = str(weather["location"] or "").strip()
+        clock = _dict(given.get("time"))
+        if "timezone" in clock:
+            zone = str(clock["timezone"] or "").strip()
+            if zone:
+                try:
+                    ZoneInfo(zone)
+                except (ZoneInfoNotFoundError, ValueError):
+                    raise ValueError(f"time zone: unknown zone {zone!r}, e.g. Europe/Berlin") from None
+            plugins.setdefault("time", {})["timezone"] = zone
         out["features"] = {"commands": list(dict.fromkeys(commands)), "plugins": plugins}
     return out
 

@@ -16,11 +16,13 @@ import time
 from collections import deque
 from collections.abc import Callable
 
+from bbs import extras
 from bbs.messages import Messages
 from bbs.plugin import CommandPlugin
 from bbs.store import BBSStore
 
 _RATE_WINDOW = 60.0
+_PLUGIN_BACKED = ("weather", "solar", "time")
 
 
 def split_sender(text: str) -> tuple[str, str]:
@@ -62,9 +64,12 @@ class ChannelCommands:
         bbs_name: Callable[[], str],
         max_len: int = 150,
         rate_limit: int = 4,
+        rooms: list[str] | None = None,
     ) -> None:
         # Plugin-backed commands only if that plugin is actually loaded.
-        self._commands = [c for c in commands if c not in ("weather", "solar") or c in plugins]
+        self._commands = [c for c in commands if c not in _PLUGIN_BACKED or c in plugins]
+        self._rooms = list(rooms or [])
+        self._started = time.monotonic()
         self._store = store
         self._plugins = plugins
         self._t = messages.t
@@ -128,6 +133,13 @@ class ChannelCommands:
                 snr="?" if snr is None else snr,
                 hops="?" if hops is None or hops == 255 else hops,
             )]
+        if cmd == "test":
+            return [extras.test_line(self._t, arg, signal)]
+        if cmd == "info":
+            return extras.info_lines(
+                self._t, self._bbs_name(), self._store.get_stats(), self._rooms,
+                time.monotonic() - self._started, extras.bbs_version(),
+            )
         if cmd == "stats":
             s = self._store.get_stats()
             return [self._t("{users} users, {posts} posts, {rooms} rooms", **s)]

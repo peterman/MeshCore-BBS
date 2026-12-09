@@ -21,6 +21,13 @@ _LOGGER = logging.getLogger(__name__)
 # English template -> German template. Placeholders must match exactly
 # (enforced by a unit test).
 DE: dict[str, str] = {
+    # !info / !test (extras.py)
+    "!info — about this BBS": "!info — über diese BBS",
+    "!test (text) — echo with signal values": "!test (text) — Echo mit Signalwerten",
+    "{bbs} · up {uptime}": "{bbs} · läuft seit {uptime}",
+    "{users} users, {posts} posts · rooms: {rooms}": "{users} Nutzer, {posts} Posts · Räume: {rooms}",
+    "Test OK": "Test angekommen",
+    "{n} hops": "{n} Hops",
     # channel commands (bbs.listen, channelcmd.py)
     "Channel commands: {cmds}. More via DM to {name}: !help": "Kanal-Befehle: {cmds}. Mehr per DM an {name}: !help",
     "pong — SNR {snr} dB, {hops} hops": "pong — SNR {snr} dB, {hops} Hops",

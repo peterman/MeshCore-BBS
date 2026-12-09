@@ -21,6 +21,7 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from bbs import extras
 from bbs.messages import Messages
 from bbs.plugin import CommandPlugin
 from bbs.store import BBSStore
@@ -49,6 +50,8 @@ _OPTIONAL_COMMANDS: dict[str, str] = {
     "whoami": "!whoami — your name",
     "stats":  "!stats — user and post counts",
     "ping":   "!ping — signal quality",
+    "info":   "!info — about this BBS",
+    "test":   "!test (text) — echo with signal values",
 }
 
 # Public view for the plugin loader: names in bbs.features.commands that
@@ -115,6 +118,8 @@ class CommandRouter:
         messages: Messages | None = None,
         additional_commands: list[str] | None = None,
         plugins: list[CommandPlugin] | None = None,
+        bbs_name: Callable[[], str] | None = None,
+        rooms: list[str] | None = None,
     ) -> None:
         self._store = store
         self._max_len = max_message_length
@@ -131,6 +136,11 @@ class CommandRouter:
         # Plugins are pre-gated: bbs.py only wires the enabled ones, so an
         # absent plugin behaves exactly like an unknown command.
         self._plugins: dict[str, CommandPlugin] = {p.name: p for p in (plugins or [])}
+        # For !info: the BBS name (known only after connecting), the
+        # configured rooms and when this router was created (≈ BBS start).
+        self._bbs_name = bbs_name or (lambda: "BBS")
+        self._rooms = list(rooms or [])
+        self._started = time.monotonic()
 
     async def handle(
         self, pubkey: str, name: str, text: str, signal_info: dict | None = None
@@ -167,7 +177,7 @@ class CommandRouter:
         # Pass signal_info explicitly to the one handler that needs it, so
         # it is never stored as an instance attribute (which would be unsafe
         # if handle() were ever called concurrently).
-        kwargs = {"signal_info": signal_info} if cmd == "ping" else {}
+        kwargs = {"signal_info": signal_info} if cmd in ("ping", "test") else {}
         result = handler(self, pubkey, name, arg, **kwargs)
         if asyncio.iscoroutine(result):
             result = await result
@@ -540,6 +550,15 @@ class CommandRouter:
             )
         ])
 
+    def _cmd_info(self, pubkey: str, name: str, arg: str) -> CommandResult:
+        return CommandResult(self._chunk(extras.info_lines(
+            self._t, self._bbs_name(), self._store.get_stats(), self._rooms,
+            time.monotonic() - self._started, extras.bbs_version(),
+        )))
+
+    def _cmd_test(self, pubkey: str, name: str, arg: str, signal_info: dict | None = None) -> CommandResult:
+        return CommandResult(self._chunk([extras.test_line(self._t, arg, signal_info)]))
+
     def _cmd_ping(self, pubkey: str, name: str, arg: str, signal_info: dict | None = None) -> CommandResult:
         info = signal_info
         if info is None:
@@ -668,4 +687,6 @@ class CommandRouter:
         "pwd": _cmd_whereami,
         "stats": _cmd_stats,
         "ping": _cmd_ping,
+        "info": _cmd_info,
+        "test": _cmd_test,
     }

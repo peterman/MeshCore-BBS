@@ -251,3 +251,50 @@ class TestHeartbeat:
             assert not bbs._bg_tasks[0].done()
         finally:
             bbs._bg_tasks[0].cancel()
+
+
+class TestRxLogPrefixMatching:
+    """Regression (openHop, 2026-12-09): a repeater companion pushes EVERY
+    packet it hears; claiming by type alone paired a DM with another
+    node's message (7-hop path, wrong scope warning)."""
+
+    def _bbs(self, own_hex: str):
+        from types import SimpleNamespace
+        bbs = _bare_bbs()
+        bbs._mc = SimpleNamespace(self_info={"public_key": own_hex})
+        return bbs
+
+    def _pkt(self, bbs, ptype, payload: bytes, age=0.0, **extra):
+        bbs._rx_log_recent.append((time.monotonic() - age, {"payload_type": ptype, "pkt_payload": payload, **extra}))
+
+    def test_dm_picks_packet_for_us_from_this_sender(self):
+        bbs = self._bbs("33" + "00" * 31)
+        self._pkt(bbs, 2, bytes.fromhex("aa3f") + b"x", path="foreign")      # to someone else
+        self._pkt(bbs, 2, bytes.fromhex("3377") + b"x", path="other-sender")  # to us, other sender
+        self._pkt(bbs, 2, bytes.fromhex("333f") + b"x", path="ours")
+        self._pkt(bbs, 2, bytes.fromhex("333f") + b"x", path="flood-copy")
+        rx = bbs._claim_rx_log_for_dm("3f8cd33b6801")
+        assert rx["path"] == "ours"
+        assert len(bbs._rx_log_recent) == 3     # the others stay
+
+    def test_dm_without_matching_packet_gives_none(self):
+        bbs = self._bbs("33" + "00" * 31)
+        self._pkt(bbs, 2, bytes.fromhex("aa3f") + b"x")
+        assert bbs._claim_rx_log_for_dm("3f8cd33b6801") is None
+
+    def test_hex_payload_is_accepted(self):
+        bbs = self._bbs("33" + "00" * 31)
+        bbs._rx_log_recent.append((time.monotonic(), {"payload_type": 2, "pkt_payload": "333fdead", "path": "hex"}))
+        assert bbs._claim_rx_log_for_dm("3f00")["path"] == "hex"
+
+    async def test_channel_hash_from_name_when_device_has_none(self):
+        import hashlib
+        from types import SimpleNamespace
+
+        async def get_channel(idx):
+            raise OSError("no answer")
+        bbs = _bare_bbs()
+        bbs._mc = SimpleNamespace(commands=SimpleNamespace(get_channel=get_channel))
+        expected = hashlib.sha256(hashlib.sha256(b"#bbs-test").digest()[:16]).digest()[:1]
+        assert await bbs._channel_hash(1, "#bbs-test") == expected
+        assert await bbs._channel_hash(1, "private") == b""

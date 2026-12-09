@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "meshcore-bbs",
   "name": "MeshCore BBS",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "runtime": {
     "type": "python",
     "entrypoint": "meshcore-bbs-openhop"

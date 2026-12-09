@@ -180,6 +180,8 @@ const DE = {
     "Region(en), mit denen DMs und Kanal-Befehle ankommen sollen, kommagetrennt; leer = keine Prüfung. Passt der Scope nicht, gibt es nur eine Warnung — die Nachricht wird trotzdem beantwortet.",
   "Incoming scope": "Eingehender Scope", "Expected": "Erwartet", "Time": "Zeit", "Message": "Nachricht",
   "Problem": "Problem", "No scope warnings.": "Keine Scope-Warnungen.",
+  "Time zone for !time": "Zeitzone für !time",
+  "IANA name; empty = the system's time zone. UTC is always shown too.": "IANA-Name; leer = Zeitzone des Systems. UTC wird immer mit angezeigt.",
   "General": "Allgemein", "Channels": "Kanäle", "Rooms & messages": "Räume & Nachrichten", "System": "System",
   "Connection": "Verbindung", "Companion host": "Companion-Host", "Companion port": "Companion-Port",
   "Keepalive (s)": "Keepalive (s)", "0 = off; openHop drops idle clients after 120 s": "0 = aus; openHop trennt untätige Clients nach 120 s",
@@ -555,6 +557,7 @@ async function renderSettings() {
     ${section("Commands and plugins", `<div class="form">
       ${fld("Optional DM commands", `<div class="checks">${choices.optional_commands.map((x) => `<label><input type="checkbox" class="f-cmd" value="${esc(x)}" ${(b.features.commands || []).includes(x) ? "checked" : ""}> !${esc(x)}</label>`).join("")}</div>`)}
       ${fld("Default weather location", txt("f-wloc", ((b.features.plugins || {}).weather || {}).location ?? "", "Leipzig"), "Empty field = Leipzig; !weather <place> always works")}
+      ${fld("Time zone for !time", txt("f-tz", ((b.features.plugins || {}).time || {}).timezone ?? "", "Europe/Berlin"), "IANA name; empty = the system's time zone. UTC is always shown too.")}
     </div>`)}
     ${section("Retention", `<div class="form">
       ${fld("Keep posts (days)", num("s-posts", b.storage.post_ttl_days, 'min="0"'), "0 = forever")}
@@ -598,7 +601,7 @@ async function renderSettings() {
           user_list_limit: nval("m-users"), read_limit: nval("m-read"), rate_limit: nval("m-rate") },
         storage: { post_ttl_days: nval("s-posts"), signal_ttl_days: nval("s-signal") },
         features: { commands: [...document.querySelectorAll(".f-cmd:checked")].map((x) => x.value),
-          plugins: { weather: { location: val("f-wloc").trim() } } },
+          plugins: { weather: { location: val("f-wloc").trim() }, time: { timezone: val("f-tz").trim() } } },
       },
     };
     try {

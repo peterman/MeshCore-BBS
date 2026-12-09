@@ -9,6 +9,7 @@ from bbs.config import FeaturesConfig
 from bbs.messages import Messages
 from bbs.plugin import CommandPlugin
 from bbs.plugins import load_plugins, solar, weather
+from bbs.plugins import time as time_plugin
 
 
 def _fake_module(name: str, **attrs) -> types.ModuleType:
@@ -97,7 +98,7 @@ class TestLoader:
 class TestShippedPluginModules:
     """Every plugin in the package must satisfy the loader contract."""
 
-    _SHIPPED = (weather, solar)
+    _SHIPPED = (weather, solar, time_plugin)
 
     def test_translation_placeholders_match_their_english_keys(self):
         def placeholders(s: str) -> list[str]:

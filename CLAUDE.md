@@ -268,6 +268,13 @@ not the app's native Room Server UI.
   unknown/disabled commands are ignored. Wired in bbs.py: channel slots
   resolved via `_resolve_channel()` (created if absent) into `_listen_idx`,
   `CHANNEL_MSG_RECV` → `_on_channel_msg_recv` → `send_chan_msg`.
+- `app/bbs/extras.py` — reply texts for `!info` (name, version via
+  importlib.metadata of the plugin wheel, uptime, counts, rooms) and
+  `!test` (echo + SNR/RSSI/hops), shared by commands.py (built-in optional
+  commands `info`/`test`; the router gets `bbs_name` and `rooms`, `test`
+  receives `signal_info` like `ping`) and channelcmd.py.
+- `app/bbs/plugins/time.py` — `!time` plugin: ISO date/time in the
+  `timezone` option (zoneinfo; default system zone) plus UTC.
 - `app/bbs/scope.py` — inbound scope check (`bbs.inbound_scope`):
   `region_key()` = SHA-256("#"+name)[:16], `transport_code()` = HMAC-SHA256
   over [payload_type]+payload, first 2 bytes LE, 0/FFFF reserved — verified
@@ -275,7 +282,10 @@ not the app's native Room Server UI.
   an RX_LOG_DATA payload: FLOOD → "unscoped flood", TRANSPORT_* → code must
   match one expected region, DIRECT → not checked. bbs.py claims the RX-log
   entry per DM (TXT_MSG) / answered channel command (GRP_TXT) via
-  `_claim_rx_log(payload_type)`, `_check_scope()` only LOGS + keeps the last
+  `_claim_rx_log(payload_type, prefix)` — prefix = own+sender hash byte
+  (DM) or channel hash (sha256(channel secret)[0], `_listen_hash`); needed
+  because an openHop companion pushes EVERY packet the repeater hears
+  (buffer `_RX_LOG_BUFFER` = 64). `_check_scope()` only LOGS + keeps the last
   20 in `scope_warnings` — never drops a message.
 - `app/bbs/commands.py` — async command parser. `handle()` is async; sync
   handlers are dispatched transparently via `asyncio.iscoroutine`. Depends

@@ -130,6 +130,12 @@ class TestApply:
         with pytest.raises(ValueError, match="incoming scope"):
             settings.apply(cfg, {"bbs": {"inbound_scope": "de sn"}})
 
+    def test_time_zone_option(self, cfg):
+        c = _apply(cfg, {"bbs": {"features": {"commands": ["time"], "plugins": {"time": {"timezone": "Europe/Berlin"}}}}})
+        assert c["bbs"]["features"]["plugins"]["time"]["timezone"] == "Europe/Berlin"
+        with pytest.raises(ValueError, match="time zone"):
+            settings.apply(cfg, {"bbs": {"features": {"commands": [], "plugins": {"time": {"timezone": "Mars/Base"}}}}})
+
     def test_db_path_is_not_editable(self, cfg):
         _apply(cfg, {"bbs": {"storage": {"db_path": "/tmp/evil.db", "post_ttl_days": 3}}})
         assert json.loads(cfg.read_text())["bbs"]["storage"]["db_path"] == "bbs.db"

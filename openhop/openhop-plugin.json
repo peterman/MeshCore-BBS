@@ -2,7 +2,8 @@
   "schema": 1,
   "id": "meshcore-bbs",
   "name": "MeshCore BBS",
-  "version": "0.3.4",
+  "description": "Store-and-forward bulletin board for MeshCore: rooms, posts, private messages and !commands via direct message, optionally answered in #channels. Connects to a repeater Companion over TCP; reserve a companion TCP port for the BBS. Web UI for status and settings. Needs Python 3.11+ with venv.",
+  "version": "0.3.5",
   "runtime": {
     "type": "python",
     "entrypoint": "meshcore-bbs-openhop"

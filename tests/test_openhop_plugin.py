@@ -26,6 +26,14 @@ class TestPackagingConsistency:
         entry = _MANIFEST["runtime"]["entrypoint"]
         assert project["scripts"][entry] == "openhop_bbs.__main__:run"
 
+    def test_manifest_has_a_short_description(self):
+        # openHop shows the description on its Plugins page and searches it.
+        description = _MANIFEST["description"]
+        assert isinstance(description, str)
+        assert description.strip()
+        assert len(description) <= 300
+        assert "\n" not in description
+
     def test_data_files_target_the_plugin_id(self):
         data_files = _PYPROJECT["tool"]["setuptools"]["data-files"]
         assert f"share/openhop/plugins/{PLUGIN_ID}" in data_files

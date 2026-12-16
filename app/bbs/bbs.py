@@ -93,7 +93,7 @@ class MeshCoreBBS:
         self._mc: MeshCore | None = None
         self._store = BBSStore(cfg.bbs.storage.db_path)
         self._router: CommandRouter | None = None
-        self._messages = Messages(cfg.bbs.language, cfg.bbs.strings)
+        self._messages = Messages(cfg.bbs.language, cfg.bbs.strings, cfg.bbs.command_prefix)
         # bbs.listen: channel slot → channel name, and the command handler.
         self._channel_cmds: ChannelCommands | None = None
         self._listen_idx: dict[int, str] = {}
@@ -224,6 +224,8 @@ class MeshCoreBBS:
             plugins=plugins,
             bbs_name=lambda: self._cfg.bbs.name,
             rooms=self._cfg.bbs.rooms.names,
+            prefix=self._cfg.bbs.command_prefix,
+            prefix_optional=self._cfg.bbs.command_prefix_optional,
         )
         self._setup_channel_commands(plugins)
 
@@ -616,6 +618,7 @@ class MeshCoreBBS:
             max_len=self._cfg.bbs.messaging.max_len,
             rate_limit=listen.rate_limit,
             rooms=self._cfg.bbs.rooms.names,
+            prefix=listen.prefix,
         )
 
     async def _resolve_listen_channels(self) -> None:
@@ -635,7 +638,7 @@ class MeshCoreBBS:
         if self._listen_idx:
             _LOGGER.info(
                 f"Channel commands active in {', '.join(self._listen_idx.values())}: "
-                f"{', '.join('!' + c for c in self._channel_cmds.commands)}."
+                f"{', '.join(self._channel_cmds.prefix + c for c in self._channel_cmds.commands)}."
             )
 
     async def _channel_hash(self, idx: int, name: str) -> bytes:

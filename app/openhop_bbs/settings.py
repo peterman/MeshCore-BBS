@@ -7,7 +7,7 @@ the same loader the BBS uses — and sends back any subset of sections:
     connection.tcp   host, port, keepalive
     radio            frequency, bandwidth, spreading_factor, coding_rate, tx_power
     bbs              name, latitude, longitude, language, strings,
-                     advert, channels, listen, rooms, messaging,
+                     command_prefix(_optional), advert, channels, listen, rooms, messaging,
                      storage (TTLs; db_path stays fixed), logging, features
     mqtt             iata, brokers
     openhop          url, web (enabled, bind, port) — active after a plugin restart
@@ -41,6 +41,7 @@ from bbs.config import (
     _valid_interval_hours,
     _valid_times,
     load_config,
+    valid_prefix,
 )
 from bbs.messages import SUPPORTED_LANGUAGES
 from openhop_bbs.pluginconfig import build_config
@@ -217,6 +218,13 @@ def _v_channels(chans: Any) -> list[dict[str, Any]]:
     return out
 
 
+def _prefix(raw: Any, label: str) -> str:
+    prefix = valid_prefix(raw)
+    if prefix is None:
+        raise ValueError(f"{label}: 1–3 characters out of ! . / # $ % * + = ? ~ ^ : ; , | _ -")
+    return prefix
+
+
 def _v_listen(raw: dict[str, Any]) -> dict[str, Any]:
     commands = [c.lstrip("!").lower() for c in _list(raw.get("commands"))]
     bad = [c for c in commands if c not in CHANNEL_COMMANDS]
@@ -226,6 +234,7 @@ def _v_listen(raw: dict[str, Any]) -> dict[str, Any]:
         "channels": _list(raw.get("channels")),
         "commands": list(dict.fromkeys(commands)),
         "rate_limit": _int(raw.get("rate_limit", 4), "channel replies per minute", 0, 60),
+        "prefix": _prefix(raw.get("prefix", "!"), "channel command prefix"),
     }
 
 
@@ -248,6 +257,10 @@ def _v_bbs(b: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(s, dict):
             raise ValueError("text overrides must be an object")
         out["strings"] = {str(k): str(v) for k, v in s.items() if str(k).strip() and str(v).strip()}
+    if "command_prefix" in b:
+        out["command_prefix"] = _prefix(b["command_prefix"], "command prefix")
+    if "command_prefix_optional" in b:
+        out["command_prefix_optional"] = _bool(b["command_prefix_optional"])
     if "advert" in b:
         out["advert"] = {**_dict(current.get("advert")), **_v_advert(b["advert"] or {})}
     if "channels" in b:

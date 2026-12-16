@@ -159,6 +159,7 @@ class ListenConfig:
     channels: list[str] = field(default_factory=list)   # e.g. ['#bbs'] — empty = off
     commands: list[str] = field(default_factory=lambda: ["help", "ping"])
     rate_limit: int = 4                                  # replies per channel per minute (0 = no limit)
+    prefix: str = "!"                                    # command prefix in channels (always required)
 
 
 @dataclass
@@ -169,6 +170,8 @@ class BbsConfig:
     longitude: float = 0.0
     language: str = "en"
     strings: dict[str, str] = field(default_factory=dict)
+    command_prefix: str = "!"              # what DM commands start with
+    command_prefix_optional: bool = False  # DMs: also accept commands without the prefix
     advert: AdvertConfig = field(default_factory=AdvertConfig)
     channels: list[ChannelConfig] = field(default_factory=list)
     listen: ListenConfig = field(default_factory=ListenConfig)
@@ -232,6 +235,7 @@ class AppConfig:
 
 _MIN_ADVERT_INTERVAL_H = 1.0
 _SCOPE_NAME_RE = re.compile(r"^[a-z0-9-]{1,32}$")
+_PREFIX_RE = re.compile(r"^[!./#$%*+=?~^:;,|_-]{1,3}\Z")
 
 
 def _valid_scopes(raw: object) -> list[str]:
@@ -250,6 +254,23 @@ def _valid_scopes(raw: object) -> list[str]:
         else:
             _LOGGER.warning(f"bbs.inbound_scope: invalid region {item!r} — ignored.")
     return out
+
+
+def valid_prefix(raw: object) -> str | None:
+    """A usable command prefix: 1–3 punctuation characters, else None.
+
+    No letters or digits (would be part of a word), none of { } (templates),
+    @ [ ] (mentions) or < > & (markup)."""
+    prefix = str(raw if raw is not None else "").strip()
+    return prefix if _PREFIX_RE.match(prefix) else None
+
+
+def _prefix_or_default(raw: object, section: str) -> str:
+    prefix = valid_prefix(raw)
+    if prefix is None:
+        _LOGGER.warning(f"{section}: invalid command prefix {raw!r} — using '!'.")
+        return "!"
+    return prefix
 
 
 def _valid_listen(raw: object) -> ListenConfig:
@@ -273,7 +294,8 @@ def _valid_listen(raw: object) -> ListenConfig:
         rate = max(0, int(raw.get("rate_limit", ListenConfig.rate_limit)))
     except (TypeError, ValueError):
         rate = ListenConfig.rate_limit
-    return ListenConfig(channels=channels, commands=commands, rate_limit=rate)
+    prefix = _prefix_or_default(raw.get("prefix", ListenConfig.prefix), "bbs.listen.prefix")
+    return ListenConfig(channels=channels, commands=commands, rate_limit=rate, prefix=prefix)
 
 
 def _valid_interval_hours(raw: object) -> float:
@@ -466,6 +488,10 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> AppConfig:
         longitude=bbs_raw.get("longitude", BbsConfig.longitude),
         language=_valid_language(bbs_raw.get("language", BbsConfig.language)),
         strings={str(k): str(v) for k, v in (bbs_raw.get("strings") or {}).items()},
+        command_prefix=_prefix_or_default(
+            bbs_raw.get("command_prefix", BbsConfig.command_prefix), "bbs.command_prefix"
+        ),
+        command_prefix_optional=bool(bbs_raw.get("command_prefix_optional", BbsConfig.command_prefix_optional)),
         advert=AdvertConfig(
             enabled=advert_raw.get("enabled", AdvertConfig.enabled),
             flood=advert_raw.get("flood", AdvertConfig.flood),

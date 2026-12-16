@@ -39,7 +39,11 @@ not the app's native Room Server UI.
   bbs (name, latitude, longitude, language, strings + 7 nested sub-sections):
   `advert` (enabled, flood, times, flood_scope, interval_hours — 0 = off,
   else `_run_every` every N h, min. 1 via `_valid_interval_hours`),
-  `listen` (channels, commands ⊆ CHANNEL_COMMANDS, rate_limit; `_valid_listen`),
+  `listen` (channels, commands ⊆ CHANNEL_COMMANDS, rate_limit, prefix; `_valid_listen`),
+  `command_prefix` / `command_prefix_optional` (DM; `valid_prefix()`: 1–3
+  punctuation chars). Source texts ALWAYS spell commands with `!` —
+  `Messages.t()` rewrites them to the prefix; channelcmd.py wraps plugin
+  calls in `Messages.using_prefix()`. In channels the prefix is mandatory,
   `channels` (a LIST of per-channel adverts, each `name` + `times` +
   `text` with `{name}` placeholder; validated by `_valid_channels`,
   which drops nameless/non-mapping entries with a warning),

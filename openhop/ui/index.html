@@ -163,8 +163,13 @@ const DE = {
   "Channel": "Kanal", "Times (UTC)": "Zeiten (UTC)", "Text": "Text", "Remove": "Entfernen",
   "Add announcement": "Ankündigung hinzufügen",
   "Channel commands": "Kanal-Befehle",
-  "The BBS answers these !commands publicly in the listed channels (channels are created on the companion if missing).":
-    "Die BBS beantwortet diese !Befehle öffentlich in den genannten Kanälen (fehlende Kanäle werden auf dem Companion angelegt).",
+  "The BBS answers these commands publicly in the listed channels (channels are created on the companion if missing).":
+    "Die BBS beantwortet diese Befehle öffentlich in den genannten Kanälen (fehlende Kanäle werden auf dem Companion angelegt).",
+  "Command prefix": "Befehlspräfix", "Also without prefix": "Auch ohne Präfix",
+  "1–3 special characters, e.g. ! or . or /": "1–3 Sonderzeichen, z. B. ! oder . oder /",
+  "DMs only: accept help as well as the command with prefix": "Nur per DM: help funktioniert dann genauso wie der Befehl mit Präfix",
+  "Always required in channels. A prefix of its own helps when several bots share a channel.":
+    "Im Kanal immer nötig. Ein eigenes Präfix hilft, wenn mehrere Bots im selben Kanal sind.",
   "Listen in channels": "Kanäle", "e.g. #bbs": "z. B. #bbs", "Commands": "Befehle",
   "Replies per channel and minute": "Antworten pro Kanal und Minute", "0 = no limit": "0 = unbegrenzt",
   "Save and restart BBS": "Speichern und BBS neu starten", "Saved — BBS restarts.": "Gespeichert — BBS startet neu.",
@@ -224,8 +229,10 @@ const DE = {
   "Restart the plugin in openHop for the web settings.": "Für die Web-Einstellungen das Plugin in openHop neu starten.",
 };
 const LANG = (navigator.language || "en").toLowerCase().startsWith("de") ? "de" : "en";
+let cmdPrefix = "!";   // bbs.command_prefix; texts here always say "!"
 const t = (s, vars) => {
   let out = (LANG === "de" && DE[s]) || s.replace(/_k$/, "");
+  if (cmdPrefix !== "!") out = out.replace(/(^|\W)!(?=[a-z])/g, (_, before) => before + cmdPrefix);
   if (vars) for (const [k, v] of Object.entries(vars)) out = out.replace(`{${k}}`, v);
   return out;
 };
@@ -536,6 +543,7 @@ const nval = (id) => (val(id).trim() === "" ? null : Number(val(id)));
 async function renderSettings() {
   const { config: c, choices } = await api("/api/settings");
   const b = c.bbs, a = b.advert, l = b.listen, tcp = c.connection.tcp, r = c.radio;
+  cmdPrefix = b.command_prefix || "!";
   const strings = Object.entries(b.strings || {}).map(([k, v]) => `${k} = ${v}`).join("\n");
   $("#main").innerHTML = `
     ${advertButtons()}
@@ -568,9 +576,10 @@ async function renderSettings() {
       "Posted into a #channel at the given UTC times; {name} = BBS name.")}
     ${section("Channel commands", `<div class="form">
       ${fld("Listen in channels", txt("l-ch", (l.channels || []).join(", "), t("e.g. #bbs")))}
-      ${fld("Commands", `<div class="checks">${choices.listen_commands.map((x) => `<label><input type="checkbox" class="l-cmd" value="${esc(x)}" ${(l.commands || []).includes(x) ? "checked" : ""}> !${esc(x)}</label>`).join("")}</div>`)}
+      ${fld("Commands", `<div class="checks">${choices.listen_commands.map((x) => `<label><input type="checkbox" class="l-cmd" value="${esc(x)}" ${(l.commands || []).includes(x) ? "checked" : ""}> ${esc(l.prefix + x)}</label>`).join("")}</div>`)}
+      ${fld("Command prefix", txt("l-prefix", l.prefix, "!"), "Always required in channels. A prefix of its own helps when several bots share a channel.")}
       ${fld("Replies per channel and minute", num("l-rate", l.rate_limit, 'min="0" max="60"'), "0 = no limit")}
-    </div>`, false, "The BBS answers these !commands publicly in the listed channels (channels are created on the companion if missing).")}
+    </div>`, false, "The BBS answers these commands publicly in the listed channels (channels are created on the companion if missing).")}
     ${section("Rooms", `<div class="form">
       ${fld("Rooms", txt("r-names", (b.rooms.names || []).join(", ")), "Comma separated; users can join but not create rooms")}
       ${fld("Auto-leave after (min)", num("r-timeout", b.rooms.timeout, 'min="0"'), "0 = never")}
@@ -585,7 +594,9 @@ async function renderSettings() {
       ${fld("Commands per user and minute", num("m-rate", b.messaging.rate_limit, 'min="0" max="120"'), "0 = no limit")}
     </div>`)}
     ${section("Commands and plugins", `<div class="form">
-      ${fld("Optional DM commands", `<div class="checks">${choices.optional_commands.map((x) => `<label><input type="checkbox" class="f-cmd" value="${esc(x)}" ${(b.features.commands || []).includes(x) ? "checked" : ""}> !${esc(x)}</label>`).join("")}</div>`)}
+      ${fld("Command prefix", txt("b-prefix", b.command_prefix, "!"), "1–3 special characters, e.g. ! or . or /")}
+      ${fld("Also without prefix", chk("b-noprefix", b.command_prefix_optional), "DMs only: accept help as well as the command with prefix")}
+      ${fld("Optional DM commands", `<div class="checks">${choices.optional_commands.map((x) => `<label><input type="checkbox" class="f-cmd" value="${esc(x)}" ${(b.features.commands || []).includes(x) ? "checked" : ""}> ${esc(cmdPrefix + x)}</label>`).join("")}</div>`)}
       ${fld("Default weather location", txt("f-wloc", ((b.features.plugins || {}).weather || {}).location ?? "", "Leipzig"), "Empty field = Leipzig; !weather <place> always works")}
       ${fld("Time zone for !time", txt("f-tz", ((b.features.plugins || {}).time || {}).timezone ?? "", "Europe/Berlin"), "IANA name; empty = the system's time zone. UTC is always shown too.")}
     </div>`)}
@@ -617,14 +628,14 @@ async function renderSettings() {
       connection: { tcp: { host: val("c-host").trim(), port: nval("c-port"), keepalive: nval("c-keep") ?? 0 } },
       bbs: {
         name: val("b-name").trim(), language: val("b-lang"), latitude: nval("b-lat") ?? 0, longitude: nval("b-lon") ?? 0,
-        strings,
+        strings, command_prefix: val("b-prefix"), command_prefix_optional: $("#b-noprefix").checked,
         advert: { enabled: $("#a-enabled").checked, flood: $("#a-flood").checked, times: val("a-times"),
           interval_hours: nval("a-int") ?? 0, flood_scope: val("a-scope").trim() },
         channels: [...document.querySelectorAll("#announces .announce")].map((el) => ({
           name: $(".a-name", el).value.trim(), times: $(".a-times", el).value, text: $(".a-text", el).value,
         })).filter((x) => x.name),
         inbound_scope: val("sc-in"), inbound_scope_notify: $("#sc-notify").checked,
-        listen: { channels: val("l-ch"), rate_limit: nval("l-rate") ?? 0,
+        listen: { channels: val("l-ch"), rate_limit: nval("l-rate") ?? 0, prefix: val("l-prefix"),
           commands: [...document.querySelectorAll(".l-cmd:checked")].map((x) => x.value) },
         rooms: { names: val("r-names"), timeout: nval("r-timeout") ?? 0, undo_window: nval("r-undo") ?? 0 },
         messaging: { max_len: nval("m-len"), inter_delay: nval("m-delay"), inbox_notify_interval: nval("m-inbox"),

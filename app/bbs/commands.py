@@ -1,6 +1,8 @@
 """Prefix-command parser for the MeshCore BBS.
 
-Users interact via DMs containing prefix commands (!help, !post, ...).
+Users interact via DMs containing prefix commands (!help, !post, ...). The
+prefix is configurable (bbs.command_prefix) and can be made optional; the
+texts below always say "!", Messages.t() shows the configured one.
 This module is deliberately pure: it depends only on BBSStore, not on
 MeshCore or the config, so it can be unit-tested without any hardware.
 
@@ -120,7 +122,12 @@ class CommandRouter:
         plugins: list[CommandPlugin] | None = None,
         bbs_name: Callable[[], str] | None = None,
         rooms: list[str] | None = None,
+        prefix: str = "!",
+        prefix_optional: bool = False,
     ) -> None:
+        # `messages` must be built with the same prefix (bbs.py does).
+        self._prefix = prefix
+        self._prefix_optional = prefix_optional
         self._store = store
         self._max_len = max_message_length
         self._user_list_limit = user_list_limit
@@ -132,7 +139,7 @@ class CommandRouter:
         self._rate_events: dict[str, deque[float]] = {}
         self._rate_warned: set[str] = set()
         self._rate_dropped: dict[str, int] = {}   # refused while at the limit
-        self._t = (messages or Messages()).t
+        self._t = (messages or Messages(prefix=prefix)).t
         self._additional_commands: frozenset[str] = frozenset(additional_commands or [])
         # Plugins are pre-gated: bbs.py only wires the enabled ones, so an
         # absent plugin behaves exactly like an unknown command.
@@ -158,12 +165,16 @@ class CommandRouter:
         self._store.upsert_user(pubkey, name)
 
         text = (text or "").strip()
-        if not text.startswith("!"):
+        prefixed = text.startswith(self._prefix)
+        if not prefixed and not self._prefix_optional:
             return CommandResult([self._t("Send !help for a list of commands.")])
 
-        parts = text[1:].split(maxsplit=1)
+        parts = (text[len(self._prefix):] if prefixed else text).split(maxsplit=1)
         cmd = parts[0].lower() if parts else ""
         arg = parts[1].strip() if len(parts) > 1 else ""
+        if not prefixed and not self._is_command(cmd):
+            # Plain chat text, not a mistyped command.
+            return CommandResult([self._t("Send !help for a list of commands.")])
 
         handler = self._COMMANDS.get(cmd)
         if handler is None:
@@ -185,6 +196,12 @@ class CommandRouter:
         assert isinstance(result, CommandResult)  # handlers return CommandResult
         return result
 
+    def _is_command(self, cmd: str) -> bool:
+        """True if `cmd` is a command this BBS currently answers."""
+        if cmd in self._COMMANDS:
+            return cmd not in _OPTIONAL_COMMANDS or cmd in self._additional_commands
+        return cmd in self._plugins
+
     # --- Command implementations ----------------------------------------
 
     def _cmd_help(self, pubkey: str, name: str, arg: str) -> CommandResult:
@@ -192,9 +209,9 @@ class CommandRouter:
         # descriptions cost airtime only when asked for (!help <cmd>).
         # Optional commands are deliberately not in the summary — they are
         # listed via !help extras.
-        arg = arg.strip().lstrip("!").lower()
+        arg = arg.strip().removeprefix(self._prefix).lstrip("!").lower()
         if not arg:
-            names = " ".join(f"!{c}" for c in _HELP_ORDER)
+            names = " ".join(f"{self._prefix}{c}" for c in _HELP_ORDER)
             if self._enabled_extras():
                 line = self._t(
                     "Commands: {names} — !help <cmd>, !help extras", names=names
@@ -209,7 +226,7 @@ class CommandRouter:
             enabled = self._enabled_extras()
             if not enabled:
                 return CommandResult([self._t("No extra commands enabled.")])
-            names = " ".join(f"!{c}" for c in enabled)
+            names = " ".join(f"{self._prefix}{c}" for c in enabled)
             return CommandResult(
                 self._chunk([self._t("Extras: {names} — !help <cmd>", names=names)])
             )

@@ -643,6 +643,7 @@ bbs:
     channels: ['#bbs']        # created on the device if missing; empty = off
     commands: [help, ping]    # allowed: help, ping, test, info, time, weather, solar, stats
     rate_limit: 4             # replies per channel per minute (0 = no limit)
+    prefix: '!'               # see "Command prefix"
 ```
 
 Channel messages carry only the sender's display name, no public key, so
@@ -650,6 +651,27 @@ only commands that need no user identity are available there; everything
 else stays DM-only. Replies mention the sender (`@[Alice] pong — SNR 6.5 dB,
 2 hops`) and cost shared airtime, so replies over the rate limit, unknown
 and disabled commands are dropped silently.
+
+### Command prefix
+
+Commands start with `!` by default. DMs and channels can each use another
+prefix, 1–3 characters out of `! . / # $ % * + = ? ~ ^ : ; , | _ -`
+(quote it in YAML):
+
+```yaml
+bbs:
+  command_prefix: '!'             # DMs
+  command_prefix_optional: true   # DMs: "help" works as well as "!help"
+  listen:
+    prefix: '.'                   # channels: ".ping"
+```
+
+In DMs the prefix can be made optional: a message whose first word is a
+command is then run as one, anything else still gets the short help hint.
+In channels the prefix is always required — otherwise ordinary chat
+("test …") would trigger replies, and two bots could answer each other.
+Help and reply texts show the configured prefix automatically; keys and
+values of `bbs.strings` keep using `!`.
 
 ### Incoming scope check
 

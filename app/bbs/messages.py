@@ -14,7 +14,11 @@ keyed by the English template — for rewording, not just translation.
 """
 
 import logging
+import re
 import string
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -162,13 +166,25 @@ def placeholders(template: str) -> set[str]:
     return {field for _, field, _, _ in string.Formatter().parse(template) if field}
 
 
+# The "!" of a command mention: "!help", "'!{cmd}'" — not "Hi!there" or "Done!".
+_COMMAND_MARK_RE = re.compile(r"(?<!\w)!(?=[a-z{])")
+
+
 class Messages:
     """Resolve a template through overrides -> language catalog -> itself,
     then apply the placeholders. A broken override or translation falls
-    back to the English template instead of crashing a command handler."""
+    back to the English template instead of crashing a command handler.
 
-    def __init__(self, language: str = "en", overrides: dict[str, str] | None = None) -> None:
+    Templates (and overrides) always spell commands with "!"; t() shows the
+    configured command prefix instead. Only the template is rewritten —
+    placeholder values such as user texts stay untouched."""
+
+    def __init__(
+        self, language: str = "en", overrides: dict[str, str] | None = None, prefix: str = "!"
+    ) -> None:
         self._language = language
+        # A ContextVar, so using_prefix() in one task never affects another.
+        self._prefix: ContextVar[str] = ContextVar("command_prefix", default=prefix)
         # A copy, because plugins extend THIS instance's catalog — the
         # module-level catalogs must stay pristine.
         self._catalog = dict(_CATALOGS.get(language, {}))
@@ -183,12 +199,25 @@ class Messages:
         for template, translated in (translations.get(self._language) or {}).items():
             self._catalog[template] = translated
 
+    @contextmanager
+    def using_prefix(self, prefix: str) -> Iterator[None]:
+        """Show `prefix` in t() texts inside the with block (channel replies)."""
+        token = self._prefix.set(prefix)
+        try:
+            yield
+        finally:
+            self._prefix.reset(token)
+
+    def _with_prefix(self, template: str) -> str:
+        prefix = self._prefix.get()
+        return template if prefix == "!" else _COMMAND_MARK_RE.sub(lambda _: prefix, template)
+
     def t(self, template: str, **kwargs: object) -> str:
-        chosen = self._overrides.get(template) or self._catalog.get(template, template)
+        chosen = self._with_prefix(self._overrides.get(template) or self._catalog.get(template, template))
         try:
             return chosen.format(**kwargs)
         except (KeyError, IndexError, ValueError):
             _LOGGER.warning(
                 f"Broken placeholders in translated string {chosen!r} — using the English original."
             )
-            return template.format(**kwargs)
+            return self._with_prefix(template).format(**kwargs)

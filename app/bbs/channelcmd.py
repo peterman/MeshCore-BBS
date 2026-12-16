@@ -65,7 +65,12 @@ class ChannelCommands:
         max_len: int = 150,
         rate_limit: int = 4,
         rooms: list[str] | None = None,
+        prefix: str = "!",
     ) -> None:
+        # Mandatory here, unlike in DMs: without it ordinary chat ("test …")
+        # would trigger replies and two bots could answer each other.
+        self._prefix = prefix
+        self._messages = messages
         # Plugin-backed commands only if that plugin is actually loaded.
         self._commands = [c for c in commands if c not in _PLUGIN_BACKED or c in plugins]
         self._rooms = list(rooms or [])
@@ -78,6 +83,10 @@ class ChannelCommands:
         self._rate_limit = rate_limit
         self._sent: dict[str, deque[float]] = {}
         self._dropped: dict[str, int] = {}
+
+    @property
+    def prefix(self) -> str:
+        return self._prefix
 
     @property
     def commands(self) -> list[str]:
@@ -117,12 +126,12 @@ class ChannelCommands:
     ) -> list[str]:
         """Return the reply messages for one channel message (empty = no reply)."""
         sender, body = split_sender(text)
-        if not body.startswith("!"):
+        if not body.startswith(self._prefix):
             return []
         own = self._bbs_name()
         if sender and own and sender == own:
             return []
-        word, _, arg = body[1:].partition(" ")
+        word, _, arg = body[len(self._prefix):].partition(" ")
         cmd = word.lower()
         if cmd not in self._commands:
             return []
@@ -141,7 +150,7 @@ class ChannelCommands:
         if cmd == "help":
             return [self._t(
                 "Channel commands: {cmds}. More via DM to {name}: !help",
-                cmds=" ".join(f"!{c}" for c in self._commands),
+                cmds=" ".join(f"{self._prefix}{c}" for c in self._commands),
                 name=self._bbs_name() or "the BBS",
             )]
         if cmd == "ping":
@@ -165,4 +174,5 @@ class ChannelCommands:
         plugin = self._plugins.get(cmd)
         if plugin is None:
             return []
-        return await plugin.handler("", sender, arg)
+        with self._messages.using_prefix(self._prefix):
+            return await plugin.handler("", sender, arg)
